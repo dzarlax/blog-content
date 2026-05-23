@@ -1,179 +1,196 @@
 ---
-title: "Pokušao sam da napravim prevodilac za blog. Na kraju sam napravio sistem zaštitnih provera."
-description: "Praktični postmortem o automatizaciji prevoda bloga na ruski i srpski: lokalni modeli, GPT-4.1 nano preko API-ja, pokidane fusnote, curenje ćirilice i konačna odluka da alati čuvaju strukturu, a finalni glas ostane urednički."
+title: Pokušao sam da napravim prevodilac za blog. Na kraju sam napravio sistem provera.
+description: Praktični postmortem o automatizaciji prevoda bloga na ruski i srpski — i zašto je pravi posao postao zaštita Markdown-a, fusnota, jezičkih pravila i stanja pregleda, umesto potrage za savršenim modelom.
 date: 2026-05-23
-lastmod: "2026-05-23"
-draft: true
-tags: ["build-logs", "systems-automation", "product-ai", "pet-projects"]
+lastmod: 2026-05-23
+draft: false
+tags:
+  - build-logs
+  - systems-automation
+  - product-ai
+  - pet-projects
 cover: ""
 toc: true
 ---
 
-Počeo sam sa jednostavnom željom: imao sam engleske članke na dzarlax.dev, i želeo sam rusku i srpsku verziju bez da svaki post pretvorim u projekat za vikend.
+Počeo sam sa jednostavnom željom: imao sam engleske članke na dzarlax.dev, i želeo sam rusku i srpsku verziju bez toga da svaki post pretvorim u projekat za vikend.
 
-Oblik je delovao automatski izvediv. Izvor je već bio u Markdown formatu. Sajt je već imao rutiranje prilagođeno jeziku. Pišem u Obsidian vault-u. Kolekcije članaka su predvidljive:
+Na prvi pogled sve je delovalo kao nešto što može da se automatizuje. Izvorni tekst je već bio u Markdown formatu. Sajt je već imao rutiranje prilagođeno jeziku. Pišem u Obsidian vaultu. Paketi članaka su predvidivi:
 
-```text
+```
 articles/<slug>/index.md
 articles/<slug>/index.ru.md
 articles/<slug>/index.rs.md
 ```
 
-Tako je početno pitanje zvučalo tehnički: koji model prevođenja da koristim?
+Zato je početno pitanje zvučalo tehnički: koji model za prevođenje da koristim?
 
-Ispostavilo se da je to bilo pogrešno pitanje. Pravo pitanje je bilo: **koje delove prevođenja treba automatizovati, a koje zadržati kao urednički?**
+Ispostavilo se da je to bilo pogrešno pitanje. Pravo pitanje je bilo: **koje delove procesa prevođenja treba automatizovati, a koje ostaviti uredniku?**
 
-Konačni odgovor nije herojski end-to-end prevodilac. To je mnogo manje romantično: generator nacrta okružen determinističkim QA. Model prevodi. Alatni lanac štiti Markdown, linkove, fusnote, kodne opsege, jezičke ograničenja, budžete za izvršenje i stanje pregleda. Finalni prolaz teksta dešava se u ChatGPT aplikaciji i u mom uređivaču, jer je tamo tekst zaista dobar.
+Konačni odgovor nije bio herojski end-to-end prevodilac. Bio je to mnogo manje romantičan sistem: generator nacrta okružen determinističkim QA-om. Model prevodi. Alatni lanac štiti Markdown, linkove, fusnote, inline kod, jezička ograničenja, budžete izvršavanja i stanje pregleda. Finalni prolaz kroz tekst dešava se u ChatGPT aplikaciji i u mom editoru, jer tamo tekst zaista postaje dobar.
 
-Ovo je put koji me je doveo do toga.
+Ovako sam došao do toga.
 
 ## Prevodilac za koji sam mislio da mi treba
 
-Prva verzija je bila očigledna: poslati članak lokalnom LLM-u sa glosarijem i glasovnim promptom. Već sam imao Ollamu. Moguće je bilo pokrenuti `aya-expanse:32b`. Bio je dovoljno velik da deluje uverljivo i dovoljno višejezičan da bude izazovan.
+Prva verzija bila je očigledna: poslati članak dovoljno snažnom lokalnom LLM-u sa glosarom i instrukcijom za ton teksta. Već sam imao Ollamu. Mogao sam da pokrenem `aya-expanse:32b`. Model je bio dovoljno velik da deluje uverljivo i dovoljno višejezičan da bude primamljiv.
 
-Za ruski jezik, često je bio prihvatljiv. Za srpski latinicu, nije bio.
+Za ruski je često bio prihvatljiv. Za srpski na latinici — nije.
 
-Neuspesi nisu bili dramatični na način na koji obično jesu kod benchmark neuspeha. Nije štampao besmislice svaki put. Štampao je tekst koji je bio dovoljno blizu da bude opasan: slovenski izgledajuća proza sa češkim, poljskim, hrvatskim ili bosanskim ostacima na mestima gde mi je bio potreban srpski latinica. Tečno čitanje bi to primetilo. Nisam dovoljno tečan u srpskom da bih sve to pouzdano uočio.
+Neuspesi nisu bili dramatični u uobičajenom benchmark smislu. Model nije svaki put štampao besmislice. Davao je tekst koji je bio dovoljno blizu ispravnog da bude opasan: slovensku prozu sa ostacima češkog, poljskog, hrvatskog ili bosanskog na mestima gde mi je trebao srpski na latinici. Tečan čitalac bi to uhvatio. Ja ne znam srpski dovoljno dobro da sve to pouzdano primetim sam.
 
-Zatim sam probao klasični dvostepeni dizajn:
+Zatim sam probao klasičnu dvofaznu šemu:
 
-1. Koristiti OPUS-MT / Marian za sirovi prevod.
-2. Koristiti veći LLM kao fazu dorade.
+1. Koristiti OPUS-MT / Marian za sirov prevod.
 
-To je delovalo privlačno na papiru. Specijalizovani NMT model trebao je da zna gramatiku; LLM je trebao da poznaje stil.
+2. Koristiti veći LLM za završno poliranje.
 
-U praksi, granica je bila nejasna. NMT faza je odbijala brendove i oštećivala inline Markdown. Faza dorade ponekad je popravila ton, ali je takođe izmišljala strukturu. Jedan prolaz je dodao fantomski vrhunski naslov. Drugi je promenio pravila interpunkcije koja su mu bila eksplicitno data za očuvanje. LLM se nije ponašao kao mehanički lektor. Ponašao se kao pisac.
 
-To je korisno kada želite pisca. Skupo je kada želite zakrpu.
+Na papiru je to delovalo privlačno. Specijalizovani NMT model trebalo bi da zna gramatiku; LLM bi trebalo da zna stil.
 
-## Prvi korisni baseline bio je dosadan
+U praksi je granica bila mutna. NMT faza je kvarila nazive brendova i oštećivala inline Markdown. Faza poliranja ponekad je popravljala ton, ali je usput izmišljala strukturu. Jedno pokretanje je dodalo fantomski naslov najvišeg nivoa. Drugo je promenilo pravila interpunkcije za koja mu je eksplicitno rečeno da ih sačuva. LLM se nije ponašao kao mehanički lektor. Ponašao se kao pisac.
 
-TranslateGemma je promenila osnovni model.
+To je korisno kada vam treba pisac. Skupo je kada vam treba zakrpa.
 
-Run `translategemma:12b` nije bio savršen, ali je odradio važne dosadne stvari dobro: sačuvao brendove, sačuvao inline kod, održao Markdown oblik, izbegao srpsku salatu i završio brzo.
+## Prvi koristan baseline bio je dosadan
 
-Arhiva ranih eksperimenata u `_meta/translation-experiments` završila je ovako:
+TranslateGemma je promenila početnu tačku.
 
-| Run | Pipeline | Result |
+Pokretanje `translategemma:12b` nije bilo savršeno, ali je dobro radilo važne dosadne stvari: čuvalo je brendove, čuvalo inline kod, održavalo Markdown strukturu, izbegavalo srpsku salatu i završavalo brzo.
+
+Arhiva ranih eksperimenata u `_meta/translation-experiments` na kraju je izgledala ovako:
+
+|Pokretanje|Pipeline|Rezultat|
 |---|---|---|
-| Aya 32B | jednostepeni lokalni LLM | Prihvatljiv RU, nepouzdan srpski latinica |
-| OPUS-MT -> Aya 32B | NMT plus dorada | Bolja gramatika, ali šteta na brendu i Markdown-u plus izmišljena struktura |
-| TranslateGemma 12B | jednostepeni model za prevođenje | Najbolja strukturalna osnova, dovoljno brzo za stvarnu upotrebu |
-| TranslateGemma 12B -> Aya 32B | prevođenje plus dorada | Pogoršana struktura i interpunkcija, nije pouzdano ispravila pojmove u glosaru |
+|Aya 32B|jednofazni lokalni LLM|Prihvatljivo za RU, nepouzdano za srpski na latinici|
+|OPUS-MT -> Aya 32B|NMT plus poliranje|Bolja gramatika, ali oštećenja brendova i Markdown-a plus izmišljena struktura|
+|TranslateGemma 12B|jednofazni model za prevođenje|Najbolji strukturni baseline, dovoljno brz za stvarnu upotrebu|
+|TranslateGemma 12B -> Aya 32B|prevod plus poliranje|Regresija u strukturi i interpunkciji, nepouzdano ispravljanje termina iz glosara|
 
-Iznenađujući rezultat nije bio da je TranslateGemma bio najbolji pisac. Nije bio. Rezultat je bio da je bio najbolji **producent nacrta**. To je uži posao, i mnogo lakši za pouzdano obavljanje.
+Iznenađujući rezultat nije bio to što je TranslateGemma bila najbolji pisac. Nije bila. Rezultat je bio to što je bila najbolji **proizvođač nacrta**. To je uži posao, i mnogo ga je lakše učiniti pouzdanim.
 
-U ovom trenutku još sam mislio da ću dodati drugi model za doradu. Benchmark run je uništio većinu te ideje.
+U tom trenutku sam i dalje mislio da ću možda dodati drugi model za poliranje. Benchmark je uglavnom ubio tu ideju.
 
 ## Benchmark je odgovorio na drugo pitanje
 
-Obavio sam širu poređenje na dva članka:
+Napravio sam šire poređenje na dva članka:
 
-- kratak, sa mnogo brendova post: `sleeping-terminal-1000-dollars`;
-- duži, sa mnogo termina post na Health Dashboard-u: `part-4-readiness-stopped-being-one-number`.
+- kratak post sa mnogo brendova: `sleeping-terminal-1000-dollars`;
 
-Kandidati su bili porodica TranslateGemma, Gemma 3, Aya 32B i NLLB. Probe su bile namerno neprivlačne: naslovi, inline kodovi, tokeni brendova, em-dashovi, formatiranje brojeva, curenja ćiriličnog pisma, i očigledni ostaci češkog/poljskog/bosanskog/hrvatskog.
+- duži post iz serije Health Dashboard sa mnogo termina: `part-4-readiness-stopped-being-one-number`.
 
-Tabela latencije sama je bila dovoljna da resetuje očekivanja:
 
-| Model | Kratak članak, RU+RS | Duži članak, RU+RS | Napomene |
-|---|---:|---:|---|
-| TranslateGemma 4B | 29s | 47s | Brz, upotrebljiv nacrt kvaliteta |
-| TranslateGemma 12B | 54s | 89s | Najbolji podrazumevani kompromis |
-| TranslateGemma 27B | 536s | ~870s | Ponekad bolji, mnogo sporiji |
-| Gemma 3 12B | 47s | 116s | Dobar prozni tekst, veći rizik od formatiranja |
-| Gemma 3 27B | 521s | ~1700s na jednom RS delu | Spor, mešoviti rezultati |
-| Aya 32B | 863s | ~1880s | Spor i strukturno rizičan |
-| NLLB 1.3B | 2022s na kratkom testu | diskvalifikovan | Nije pouzdano preživeo Markdown |
+Kandidati su bili porodica TranslateGemma, Gemma 3, Aya 32B i NLLB. Probe su namerno bile neuglamurozne: naslovi, inline kod, brend tokeni, duga crta, formatiranje brojeva, curenje srpske ćirilice i očigledni ostaci češkog/poljskog/bosanskog/hrvatskog.
 
-Bilo je primamljivih detalja. Gemma 3 ponekad odabere bolji srpski termin. TranslateGemma 27B ponekad je zahtevao manje ručnih ispravki u glosaru. Ali svako poboljšanje donosilo je i novu regresiju: formatiranje valuta u zapadnom stilu, padeži engleskih imenica u srpskim sufiksima, ili mnogo duže vreme izvršavanja.
+Već je sama tabela latencije bila dovoljna da resetuje očekivanja:
 
-Najvažniji rezultat benchmarka bio je u vezi sa onim **šta** ne treba automatizovati.
+|   |   |   |   |
+|---|---|---|---|
+|Model|Kratak članak, RU+RS|Duži članak, RU+RS|Napomene|
+|TranslateGemma 4B|29s|47s|Brz, kvalitet nacrta upotrebljiv za rad|
+|TranslateGemma 12B|54s|89s|Najbolji podrazumevani kompromis|
+|TranslateGemma 27B|536s|~870s|Ponekad bolji, ali mnogo sporiji|
+|Gemma 3 12B|47s|116s|Dobra proza, veći rizik od problema sa formatiranjem|
+|Gemma 3 27B|521s|~1700s na jednom RS delu|Spor, mešovita poboljšanja|
+|Aya 32B|863s|~1880s|Spor i rizičan za strukturu|
+|NLLB 1.3B|2022s na kratkom pokretanju|diskvalifikovan|Nije pouzdano preživeo Markdown|
 
-Glosar je imao uslovna pravila poput: zadržati `readiness` na engleskom kada se odnosi na konkretan rezultat oporavka; u suprotnom ga prevesti. Nijedan model to nije dosledno radio. Tabela u poređenju učinila je zaključak nemogućim za izbegavanje: ovo nije bio problem modela za prevođenje. To je bila urednička odluka sa lokalnim kontekstom. Trebalo je da je donese recenzent.
+Bilo je primamljivih detalja. Gemma 3 je ponekad birala bolji srpski termin. TranslateGemma 27B je ponekad tražila manje ručnih ispravki po glosaru. Ali svako poboljšanje donosilo je novu regresiju: zapadni format valuta, engleske imenice sa srpskim sufiksima ili znatno duže vreme izvršavanja.
 
-To je bio prvi princip dizajna:
+Najvažniji rezultat benchmarka bio je o tome **šta ne treba automatizovati**.
 
-> Ne trošiti budžet za automatizaciju na sudske odluke koje i dalje zahtevaju ljudsku procenu.
+Glosar je imao uslovna pravila poput: ostaviti `readiness` na engleskom kada se odnosi na konkretan recovery score; u drugim slučajevima prevesti. Nijedan model to nije radio dosledno. Tabela u uporednoj belešci učinila je zaključak skoro neizbežnim: ovo nije problem modela za prevođenje. To je urednička odluka sa lokalnim kontekstom. Treba da je donese čovek.
 
-## Zatim je masovni prolaz pukao na staromodan način
+Tako je nastalo prvo pravilo dizajna:
 
-Sledeći neuspeh nije bio lingvistički. Bio je mehanički.
+> Ne trošiti budžet automatizacije na procene koje svejedno zahtevaju ljudsku proveru.
 
-Masovni prolaz preko osam delova Dashboard-a za zdravlje koristio je ograničenje izlaza koje je bilo previše malo za duže članke. Model nije bacio grešku. Samo se zaustavio.
+## Zatim je masovno pokretanje puklo na staromodan način
 
-Vzorac štete bio je vrlo specifičan:
+Sledeća greška nije bila lingvistička. Bila je mehanička.
 
-- definicije fusnota su nestale, jer su bile na kraju izvora;
-- završni odeljci su nestali u dužim člancima;
-- neki blokovi koda su nestali;
-- srpska ćirilica je procurila u izlaz na latinici.
+Masovno pokretanje preko osam delova Health Dashboard-a koristilo je limit izlaza koji je bio premali za duge članke. Model nije izbacio grešku. Samo je stao.
 
-Ovo je bilo korisno jer je razjasnilo drugo pravilo dizajna:
+Šteta je imala vrlo specifičan obrazac:
 
-> Izlaz prevoda nije validan jer izgleda kao proza. Validan je samo nakon što prođu strukturne provere.
+- definicije fusnota su nestajale, jer su bile na kraju izvornog teksta;
 
-To je potisnulo pipeline ka chunkovanju, zaštiti zamenskih oznaka, ponovnim pokušajima i budžetima.
+- završni odeljci su nestajali u dužim člancima;
 
-Alat je počeo da štiti ograđene blokove koda, inline kod i fusnote pre slanja delova modelu. Počeo je da beleži profile prolaza. Dobio je čvrste granice poput `TRANSLATION_MAX_MODEL_CALLS` i `TRANSLATION_MAX_CHUNK_RETRIES`, jer je petlja za ponovni pokušaj bez budžeta samo budući incident naplate sa lepšim zapisima.
+- neki blokovi koda su nestajali;
 
-Vrata kvaliteta takođe su prestala da budu provera vibra. Morala su da ne uspeju ako je zamenska oznaka nestala, definicija fusnote ostala bez vlasnika, ili ako je srpska latinica sadržavala ćirilicu van dozvoljenih citiranih primera.
+- srpska ćirilica je curila u izlaz na latinici.
+
+
+Ovo je bilo korisno, jer je razjasnilo drugo pravilo dizajna:
+
+> Prevod ne postaje validan samo zato što izgleda kao normalna proza. Validan je tek nakon strukturnih provera.
+
+To je gurnulo pipeline ka chunkovanju, zaštiti placeholdera, ponovnim pokušajima i budžetima.
+
+Alat je počeo da štiti fenced code blocks, inline kod i reference na fusnote pre slanja chunkova modelu. Počeo je da beleži profile pokretanja. Dobio je čvrste limite poput `TRANSLATION_MAX_MODEL_CALLS` i `TRANSLATION_MAX_CHUNK_RETRIES`, jer je retry loop bez budžeta samo budući billing incident sa lepšim logovima.
+
+Quality gate je takođe prestao da bude vibe check. Morao je da obori pokretanje ako placeholder nestane, definicija fusnote ostane bez reference ili srpska latinica sadrži ćirilicu van dozvoljenih citiranih primera.
 
 ## GPT nano preko API-ja učinio je ekonomiju dosadnom
 
-Nakon eksperimenata sa lokalnim modelom, pokušao sam `openai/gpt-4.1-nano` putem OpenRouter-a.
+Posle eksperimenata sa lokalnim modelom, probao sam `openai/gpt-4.1-nano` preko OpenRouter-a.
 
-Prvi rad u proizvodnom okruženju bio je namerno ne potpuno završen. Obuhvatio je sve članke osim već objavljenog posta o spavanju-terminalu, na ruskom i srpskom.
+Prvo pokretanje nalik production-u namerno nije bilo all-in. Obuhvatilo je sve članke osim već objavljenog posta o uspavanom terminalu, na ruskom i srpskom.
 
-Rezime je bio nezgrapan, ali informativan:
+Sažetak je bio nezgrapan, ali informativan:
 
-| Metrika | Rezultat |
-|---|---:|
-| Pokušanih poslova | 18 |
-| Završenih poslova | 9 |
-| Neuspešnih ili prekinutih poslova | 9 |
-| Primećeni profilisani trošak | $0.048265 |
-| Zbir trajanja finalizovanih poslova | 30.8 min |
+|   |   |
+|---|---|
+|Metrika|Rezultat|
+|Pokušaja zadataka|18|
+|Završenih zadataka|9|
+|Neuspelih ili prekinutih zadataka|9|
+|Posmatrani profilisani trošak|$0.048265|
+|Ukupno trajanje završenih zadataka|30.8 min|
 
-Važna linija nije trošak, iako je trošak bio dovoljno nizak da prestane biti glavni problem. Važna linija je da su neuspešni poslovi obično neuspevali **nakon** prevođenja blokova, na lokalnom kontrolnom prolazu kvaliteta.
+Važna stavka nije trošak, iako je bio dovoljno nizak da prestane da bude glavni problem. Važno je to što su neuspešni zadaci obično padali **posle** prevođenja chunkova, na lokalnom quality gate-u.
 
-Većina ruskih poslova prošla je. Srpski poslovi su više puta stali na `Serbian Latin output contains Cyrillic outside code blocks`. Jedan ruski posao je neuspeo zbog nedostajuće placeholder za fusnotu. To nisu bili razlozi za odustajanje od hostovanog modela. To su bili razlozi za poboljšanje okvira.
+Većina ruskih zadataka je prošla. Srpski zadaci su se iznova zaustavljali na `Serbian Latin output contains Cyrillic outside code blocks`. Jedan ruski zadatak je pao zbog nedostajućeg placeholdera za fusnotu. To nisu bili razlozi da odustanem od hosted modela. To su bili razlozi da poboljšam obvezivanje oko njega.
 
-Sledeći radovi su dodali strože zahteve za ponovni pokušaj, normalizaciju na srpskom, ponovne pokušaje specifične za placeholder, artefakte prekontrole pod `_meta/translation-precheck` i izlaz za debug koji nije zatrpavao direktorijume članaka.
+Sledeća pokretanja dodala su strože retry promptove, normalizaciju srpskog, ponovne pokušaje za konkretne placeholdere, precheck artefakte u `_meta/translation-precheck` i debug izlaz koji nije zatrpavao direktorijume članaka.
 
-Preostali srpski rad v2 sa strogim pravilima završio je nedostajuće delove:
+Preostalo srpsko strict-v2 pokretanje zatvorilo je nedostajuće delove:
 
-| Članak | Jezik | Status | Sekunde | Najsporiji blok |
-|---|---:|---|---:|---|
-| Deo 2 | RS | završen | 72.9 | odeljak, 11.7s |
-| Deo 3 | RS | završen | 66.8 | fusnote, 11.8s |
-| Deo 5 | RS | završen | 80.8 | fusnote, 12.5s |
-| Deo 6 | RS | završen | 112.6 | fusnote, 18.6s |
-| Deo 7 | RS | završen | 133.3 | odeljak, 33.4s |
-| Deo 8 | RS | završen | 220.7 | odeljak, 72.9s |
+|   |   |   |   |   |
+|---|---|---|---|---|
+|Članak|Jezik|Status|Sekunde|Najsporiji chunk|
+|Deo 2|RS|done|72.9|section, 11.7s|
+|Deo 3|RS|done|66.8|footnotes, 11.8s|
+|Deo 5|RS|done|80.8|footnotes, 12.5s|
+|Deo 6|RS|done|112.6|footnotes, 18.6s|
+|Deo 7|RS|done|133.3|section, 33.4s|
+|Deo 8|RS|done|220.7|section, 72.9s|
 
-Ovo je bio trenutak kada je izbor modela postao manje interesantan od sistema oko njega.
+To je bio trenutak kada je izbor modela postao manje zanimljiv od sistema oko njega.
 
-GPT nano je bio dovoljno jeftin. TranslateGemma je bila dovoljno lokalna. Ni jedan od njih nije uklonio potrebu za završnim uređivanjem. Oboje su postali prihvatljivi kao alati za izradu nacrta ako alatni lanac oko njih može da mi kaže kada su prekinuli strukturu.
+GPT nano je bio dovoljno jeftin. TranslateGemma je bila dovoljno lokalna. Nijedan od njih nije uklonio potrebu za završnom redakturom. Oba su postala prihvatljiva kao motori za nacrte, ako okolni alatni lanac može da mi kaže kada su polomili strukturu.
 
-## Sramni deo: aplikacija je i dalje bolje pisala prozu
+## Nezgodan deo: aplikacija je i dalje pisala bolju prozu
 
-Posle svega toga, finalno doterivanje članka i dalje je često bolje funkcionisalo u ChatGPT aplikaciji.
+Posle svega toga, završno poliranje članka i dalje je često bolje radilo u ChatGPT aplikaciji.
 
-To bi moglo zvučati kao neuspeh. Ne mislim da jeste.
+To može da zvuči kao neuspeh. Ja ne mislim tako.
 
-Lokalni pipeline je pokušavao da obavi dva posla odjednom:
+Lokalni pipeline je pokušavao da radi dva posla odjednom:
 
-1. proizvede strukturno sigurnu prevod;
-2. proizvede završnu, objavljivu prozu u mom stilu.
+1. da proizvede strukturno siguran prevod;
 
-Prvi posao je inženjerski problem. Drugi je urednički.
+2. da proizvede finalnu prozu spremnu za objavu u mom stilu.
 
-Kada sam oba posla spojio u isti automatizovani prolaz, dobio sam loše kompromisne rezultate. Jači modeli za prepisivanje poboljšavali su neka rečenice, ali su oštećivali Markdown ili su driftali terminologiju. Modeli fokusirani na prevod očuvali su strukturu, ali su ponekad proizvodili tekst koji je zvučao kao tačan mašinski prevod. Deterministički skript može da detektuje nedostajući fusnotu. Ne može da proceni da li ruski naslov deluje kao fraza koju bi čovek zaista napisao.
 
-Najproduktivniji radni tok, stoga, nije bio end-to-end automatizacija. Bio je to podela posla:
+Prvi posao je inženjerski. Drugi je urednički.
 
-```text
+Kada sam oba gurao u jedan automatizovani prolaz, dobijao sam loše kompromise. Jači rewrite modeli poboljšavali su neke rečenice, ali su oštećivali Markdown ili pomerali terminologiju. Modeli fokusirani na prevođenje čuvali su strukturu, ali su ponekad davali tekst koji se čitao kao korektan mašinski prevod. Deterministička skripta može da pronađe propuštenu fusnotu. Ne može da proceni da li ruski naslov zvuči kao fraza koju bi čovek zaista napisao.
+
+Zato najproduktivniji workflow nije bio end-to-end automatizacija, već podela rada:
+
+```
 English canonical article
    -> draft translation
    -> structural QA
@@ -182,46 +199,53 @@ English canonical article
    -> draft:false + mark-reviewed
 ```
 
-Aplikacija sme da bude urednik proze. Repozitorijum je odgovoran da ta izmena bude sigurna za lepljenje nazad.
+Aplikaciji je dozvoljeno da bude urednik proze. Repozitorijum je odgovoran za to da se ta izmena može bezbedno zalepiti nazad.
 
-## Konačni alat je zaštitni okvir
+## Konačni alat je obvezivanje
 
-Trenutni `blog-translator` nije magični prevodilac. To je pojasevi sa oštrim granicama.
+Trenutni `blog-translator` nije magični prevodilac. To je obvezivanje sa oštrim granicama.
 
-On radi sledeće stvari:
+Radi sledeće stvari:
 
 - generiše nacrte prevoda za `index.ru.md` i `index.rs.md`;
+
 - štiti Markdown strukture pre poziva modela;
-- deli duge članke i zapisuje profile po delu;
-- sprovodi ograničenja za ponovni pokušaj i pozive modela;
-- arhivira pokrete pod `_meta/translation-runs` i `_meta/translation-experiments`;
-- prati stanje prevedeno/recenzirano/ zastarelo u `_meta/translation-registry.json`;
-- sprovodi deterministički QA nad člancima i stranicama serija prevedenih sadržaja.
 
-Najnoviji deo je `translation-qa.py`. Namerno je dosadan. Proverava frontmatter, `draft` stanje na zahtev, reference i definicije fusnota u odnosu na izvorni engleski tekst, Markdown URL-ove, sirove URL-ove, code fence-ove, pokvarene bold/kod artefakte, curenje srpske ćirilice i `git diff --check`.
+- deli duge članke na chunkove i beleži profile po svakom chunku;
 
-Takođe zna da su članci i stranice serija različitih oblika:
+- poštuje budžete ponovnih pokušaja i poziva modela;
 
-```bash
+- arhivira pokretanja u `_meta/translation-runs` i `_meta/translation-experiments`;
+
+- prati stanje prevedeno/pregledano/zastarelo u `_meta/translation-registry.json`;
+
+- pokreće deterministički QA nad člancima i prevedenim stranicama serija.
+
+
+Najnoviji deo je `translation-qa.py`. Namerno je dosadan. Proverava frontmatter, stanje `draft` kada se to zatraži, reference i definicije fusnota u odnosu na engleski izvor, Markdown URLs, raw URLs, code fences, pokvarene bold/code artefakte, curenje srpske ćirilice i `git diff --check`.
+
+Takođe zna da članci i stranice serija imaju različite oblike:
+
+```
 python bin/translation-qa.py --vault /path/to/blog --slug part-8-asking-before-telling --lang rs
 python bin/translation-qa.py --vault /path/to/blog --kind series --slug health-dashboard
 python bin/translation-qa.py --vault /path/to/blog --kind all --expect-draft false
 ```
 
-Ta poslednja komanda je važna jer stranica koju sam skoro zaboravio nije bio članak. To je bila stranica prevedene serije.
+Ta poslednja komanda je važna, jer stranica koju sam skoro zaboravio nije bila članak. Bila je to prevedena stranica serije.
 
 ## Šta bih ponovo automatizovao
 
-Apsolutno bih automatizovao nacrt.
+Definitivno bih ponovo automatizovao nacrt.
 
-Automatizovao bih zaštitu kod blokova, zaštitu inline-koda, provere fusnota, provere linkova, provere skripti, pokretanje manifestacija, ponovne pokušaje, sažetke troškova i stanje pregleda. Svako od toga bih zadržao.
+Automatizovao bih zaštitu code blocks, zaštitu inline koda, provere fusnota, provere linkova, provere skripti, run manifests, ponovne pokušaje, sažetke troškova i stanje pregleda. Sve bih to zadržao.
 
-Ne bih pokušavao da napravim isti tok za odgovornost za konačni glas.
+Ne bih pokušavao da isti pipeline bude odgovoran za finalni glas.
 
-Bolja lekcija je uža: koristite modele tamo gde su jeftini i korisni, a zatim gradite determinističke sisteme oko načina na koji oni zaista mogu da otkažu.
+Korisnija lekcija je uža: koristite modele tamo gde su jeftini i korisni, a zatim gradite determinističke sisteme oko režima otkaza koje modeli zaista imaju.
 
-Za moj blog, to znači da izvorni sadržaj ostaje na engleskom. Ruski i srpski počinju kao nacrti generisani modelom. Alatni lanac hvata strukturna oštećenja. ChatGPT aplikacija i ja se brinemo o prozi. Zatim alatni lanac ponovo proverava pre nego što se prevod označi kao pregledan.
+Za moj blog to znači da kanonski izvor ostaje na engleskom. Ruski i srpski počinju kao nacrti koje generiše model. Alatni lanac hvata strukturna oštećenja. ChatGPT aplikacija i ja se bavimo prozom. Zatim alatni lanac sve proverava još jednom pre nego što se prevod označi kao pregledan.
 
-Manje je magično nego što sam mislio da želim.
+Manje je magično od prevodioca za koji sam mislio da mi treba.
 
-Takođe, to je prva verzija kojoj verujem.
+I to je prva verzija kojoj zaista verujem.

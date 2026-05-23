@@ -1,10 +1,14 @@
 ---
-title: "I Tried to Build a Blog Translator. I Ended Up Building a QA Harness"
-description: "A practical postmortem on automating Russian and Serbian blog translations: local models, hosted GPT-4.1 nano, broken footnotes, Cyrillic leaks, and the final decision to make the toolchain guard structure while the final voice stays editorial."
+title: I Tried to Automate Blog Translation. The Real Product Was QA.
+description: A practical postmortem on automating Russian and Serbian blog translations — and why the real work became protecting Markdown, footnotes, language rules, and review state instead of chasing a perfect model.
 date: 2026-05-23
 lastmod: 2026-05-23
-draft: true
-tags: ["build-logs", "systems-automation", "product-ai", "pet-projects"]
+draft: false
+tags:
+  - build-logs
+  - systems-automation
+  - product-ai
+  - pet-projects
 cover: ""
 toc: true
 ---
@@ -13,7 +17,7 @@ I started with a simple wish: I had English articles on dzarlax.dev, and I wante
 
 The shape looked automatable. The source was already Markdown. The site already had language-aware routing. I write in an Obsidian vault. Article bundles are predictable:
 
-```text
+```
 articles/<slug>/index.md
 articles/<slug>/index.ru.md
 articles/<slug>/index.rs.md
@@ -21,15 +25,15 @@ articles/<slug>/index.rs.md
 
 So the initial question sounded technical: which translation model should I use?
 
-That turned out to be the wrong question. The actual question was: **which parts of translation should be automated, and which parts should stay editorial?**
+That turned out to be the wrong question. The real question was: **which parts of translation should be automated, and which parts should stay editorial?**
 
-The final answer is not a heroic end-to-end translator. It is a much less romantic thing: a draft generator surrounded by deterministic QA. The model translates. The toolchain protects Markdown, links, footnotes, code spans, language constraints, run budgets, and review state. The final prose pass happens in the ChatGPT app and in my editor, because that is where the text actually gets good.
+The final answer was not a heroic end-to-end translator. It was a much less romantic thing: a draft generator surrounded by deterministic QA. The model translates. The toolchain protects Markdown, links, footnotes, code spans, language constraints, run budgets, and review state. The final prose pass happens in the ChatGPT app and in my editor, because that is where the text actually gets good.
 
-This is the path that got me there.
+This is how I got there.
 
 ## The translator I thought I wanted
 
-The first version was the obvious one: send the article to a capable local LLM with a glossary and a voice prompt. I already had Ollama. I could run `aya-expanse:32b`. It was large enough to feel plausible and multilingual enough to be tempting.
+The first version was the obvious one: send the article to a capable local LLM with a glossary and a tone-of-voice prompt. I already had Ollama. I could run `aya-expanse:32b`. It was large enough to feel plausible and multilingual enough to be tempting.
 
 For Russian, it was often acceptable. For Serbian Latin, it was not.
 
@@ -42,7 +46,7 @@ Then I tried the classic two-stage design:
 
 That was attractive on paper. A specialized NMT model should know the grammar; the LLM should know style.
 
-In practice, the boundary was messy. The NMT stage declined brand names and damaged inline Markdown. The polish stage sometimes repaired tone, but also invented structure. One run added a phantom top-level heading. Another changed punctuation rules it had been explicitly told to preserve. The LLM was not behaving like a mechanical copy editor. It was behaving like a writer.
+In practice, the boundary was messy. The NMT stage mangled brand names and damaged inline Markdown. The polish stage sometimes repaired tone, but also invented structure. One run added a phantom top-level heading. Another changed punctuation rules it had been explicitly told to preserve. The LLM was not behaving like a mechanical copy editor. It was behaving like a writer.
 
 That is useful when you want a writer. It is expensive when you want a patch.
 
@@ -50,16 +54,16 @@ That is useful when you want a writer. It is expensive when you want a patch.
 
 TranslateGemma changed the baseline.
 
-The `translategemma:12b` run was not perfect, but it did the important boring things well: preserve brands, preserve inline code, keep Markdown shape, avoid Serbian salad, and finish quickly.
+The `translategemma:12b` run was not perfect, but it did the important boring things well: preserved brands, preserved inline code, kept Markdown shape, avoided Serbian salad, and finished quickly.
 
 The early experiment archive in `_meta/translation-experiments` ended up looking like this:
 
-| Run | Pipeline | Result |
+|Run|Pipeline|Result|
 |---|---|---|
-| Aya 32B | single-stage local LLM | Acceptable RU, unreliable Serbian Latin |
-| OPUS-MT -> Aya 32B | NMT plus polish | Better grammar, but brand and Markdown damage plus invented structure |
-| TranslateGemma 12B | single-stage translation model | Best structural baseline, fast enough for real use |
-| TranslateGemma 12B -> Aya 32B | translation plus polish | Regressed structure and punctuation, did not reliably fix glossary terms |
+|Aya 32B|single-stage local LLM|Acceptable RU, unreliable Serbian Latin|
+|OPUS-MT -> Aya 32B|NMT plus polish|Better grammar, but brand and Markdown damage plus invented structure|
+|TranslateGemma 12B|single-stage translation model|Best structural baseline, fast enough for real use|
+|TranslateGemma 12B -> Aya 32B|translation plus polish|Regressed structure and punctuation, did not reliably fix glossary terms|
 
 The surprising result was not that TranslateGemma was the best writer. It was not. The result was that it was the best **draft producer**. That is a narrower job, and a much easier one to make reliable.
 
@@ -72,19 +76,19 @@ I ran a broader comparison on two articles:
 - a short, brand-heavy post: `sleeping-terminal-1000-dollars`;
 - a longer, term-heavy Health Dashboard post: `part-4-readiness-stopped-being-one-number`.
 
-The candidates were the TranslateGemma family, Gemma 3, Aya 32B, and NLLB. The probes were intentionally unglamorous: headings, inline code spans, brand tokens, em-dashes, number formatting, Serbian Cyrillic leaks, and obvious Czech/Polish/Bosnian/Croatian residue.
+The candidates were the TranslateGemma family, Gemma 3, Aya 32B, and NLLB. The probes were intentionally unglamorous: headings, inline code spans, brand tokens, em dashes, number formatting, Serbian Cyrillic leaks, and obvious Czech/Polish/Bosnian/Croatian residue.
 
 The latency table alone was enough to reset expectations:
 
-| Model | Short article, RU+RS | Longer article, RU+RS | Notes |
-|---|---:|---:|---|
-| TranslateGemma 4B | 29s | 47s | Fast, usable draft quality |
-| TranslateGemma 12B | 54s | 89s | Best default trade-off |
-| TranslateGemma 27B | 536s | ~870s | Better sometimes, much slower |
-| Gemma 3 12B | 47s | 116s | Good prose, more formatting risk |
-| Gemma 3 27B | 521s | ~1700s on one RS leg | Slow, mixed gains |
-| Aya 32B | 863s | ~1880s | Slow and structurally risky |
-| NLLB 1.3B | 2022s on short run | disqualified | Did not survive Markdown reliably |
+| Model              | Short article, RU+RS | Longer article, RU+RS | Notes                             |
+| ------------------ | -------------------- | --------------------- | --------------------------------- |
+| TranslateGemma 4B  | 29s                  | 47s                   | Fast, usable draft quality        |
+| TranslateGemma 12B | 54s                  | 89s                   | Best default trade-off            |
+| TranslateGemma 27B | 536s                 | ~870s                 | Better sometimes, much slower     |
+| Gemma 3 12B        | 47s                  | 116s                  | Good prose, more formatting risk  |
+| Gemma 3 27B        | 521s                 | ~1700s on one RS leg  | Slow, mixed gains                 |
+| Aya 32B            | 863s                 | ~1880s                | Slow and structurally risky       |
+| NLLB 1.3B          | 2022s on short run   | disqualified          | Did not survive Markdown reliably |
 
 There were tempting details. Gemma 3 sometimes picked a better Serbian term. TranslateGemma 27B sometimes needed fewer manual glossary fixes. But every improvement came with another regression: Western-style currency formatting, English nouns declined into Serbian suffixes, or much longer runtime.
 
@@ -92,7 +96,7 @@ The most important benchmark result was about what **not** to automate.
 
 The glossary had conditional rules like: keep `readiness` in English when it refers to the concrete recovery score; translate it otherwise. No model handled that consistently. The table in the comparison note made the conclusion hard to avoid: this was not a translation-model problem. It was an editorial decision with local context. A reviewer should make it.
 
-That was the first design rule:
+That became the first design rule:
 
 > Do not spend automation budget on judgment calls that still need human review.
 
@@ -111,7 +115,7 @@ The damage pattern was very specific:
 
 This was useful because it clarified the second design rule:
 
-> Translation output is not valid because it looks like prose. It is valid only after structural checks pass.
+> Translation output is not valid just because it looks like prose. It is valid only after structural checks pass.
 
 That pushed the pipeline toward chunking, placeholder protection, retries, and budgets.
 
@@ -127,13 +131,13 @@ The first production-shaped run was deliberately not all-in. It covered all arti
 
 The summary was awkward but informative:
 
-| Metric | Result |
-|---|---:|
-| Jobs attempted | 18 |
-| Jobs completed | 9 |
-| Jobs failed or interrupted | 9 |
-| Observed profiled cost | $0.048265 |
-| Sum of finalized job durations | 30.8 min |
+| Metric                         | Result    |
+| ------------------------------ | --------- |
+| Jobs attempted                 | 18        |
+| Jobs completed                 | 9         |
+| Jobs failed or interrupted     | 9         |
+| Observed profiled cost         | $0.048265 |
+| Sum of finalized job durations | 30.8 min  |
 
 The important line is not the cost, although the cost was low enough to stop being the main concern. The important line is that the failed jobs usually failed **after** chunk translation, at the local quality gate.
 
@@ -143,14 +147,14 @@ The next runs added stricter retry prompts, Serbian normalization, placeholder-s
 
 The remaining Serbian strict-v2 run completed the missing pieces:
 
-| Article | Lang | Status | Seconds | Slowest chunk |
-|---|---:|---|---:|---|
-| Part 2 | RS | done | 72.9 | section, 11.7s |
-| Part 3 | RS | done | 66.8 | footnotes, 11.8s |
-| Part 5 | RS | done | 80.8 | footnotes, 12.5s |
-| Part 6 | RS | done | 112.6 | footnotes, 18.6s |
-| Part 7 | RS | done | 133.3 | section, 33.4s |
-| Part 8 | RS | done | 220.7 | section, 72.9s |
+| Article | Lang | Status | Seconds | Slowest chunk    |
+| ------- | ---- | ------ | ------- | ---------------- |
+| Part 2  | RS   | done   | 72.9    | section, 11.7s   |
+| Part 3  | RS   | done   | 66.8    | footnotes, 11.8s |
+| Part 5  | RS   | done   | 80.8    | footnotes, 12.5s |
+| Part 6  | RS   | done   | 112.6   | footnotes, 18.6s |
+| Part 7  | RS   | done   | 133.3   | section, 33.4s   |
+| Part 8  | RS   | done   | 220.7   | section, 72.9s   |
 
 This was the point where the model choice became less interesting than the system around it.
 
@@ -173,7 +177,7 @@ When I pushed both into the same automated pass, I got bad trade-offs. Stronger 
 
 The most productive workflow was therefore not end-to-end automation. It was division of labor:
 
-```text
+```
 English canonical article
    -> draft translation
    -> structural QA
@@ -202,7 +206,7 @@ The newest piece is `translation-qa.py`. It is intentionally boring. It checks f
 
 It also knows that articles and series pages are different shapes:
 
-```bash
+```
 python bin/translation-qa.py --vault /path/to/blog --slug part-8-asking-before-telling --lang rs
 python bin/translation-qa.py --vault /path/to/blog --kind series --slug health-dashboard
 python bin/translation-qa.py --vault /path/to/blog --kind all --expect-draft false
