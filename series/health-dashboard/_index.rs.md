@@ -1,6 +1,6 @@
 ---
 title: "Health Dashboard"
-description: "Serija od 8 delova: kako je lični Apple Health prijemnik prerastao u metodološki pošten dashboard sa eksplicitnom nepodobnošću podataka, multi-model design review-om i serverom koji odbija da izmišlja brojeve."
+description: "Serija od 8 delova: kako je lični Apple Health prijemnik prerastao u metodološki pošten dashboard sa jasnim označavanjem nepodobnih podataka, multi-model design review-om i serverom koji odbija da izmišlja brojeve."
 cover: "cover-light.png"
 ---
 
