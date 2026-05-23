@@ -1,76 +1,85 @@
 ---
-title: "Zamena menadžera obeleživača od 1,3 GB jednim od 17 MB"
-description: "Pritisak na memoriju na mom VPS-u od 7,6 GB naterao me je da napustim Karakeep. Migracija na Readeck prerasla je u mali Go projekat (višekorisnički Telegram bot i MCP server) koji sada povezujem sa Claude-om."
+title: Kako sam zamenio menadžer obeleživača od 1,3 GB alatom od 17 MB
+description: "Pritisak na memoriju na mom VPS-u sa 7,6 GB RAM-a naterao me je da odustanem od Karakeep-a. Migracija na Readeck prerasla je u mali Go projekat: Telegram bot za više korisnika i MCP server koji sada povezujem sa Claude-om."
 date: 2026-05-13
 lastmod: 2026-05-22
-draft: true
-tags: ["build-logs", "systems-automation", "personal-stack", "pet-projects"]
+draft: false
+tags:
+  - build-logs
+  - systems-automation
+  - personal-stack
+  - pet-projects
 cover: ""
 toc: true
 ---
 
-Neko vreme sam to ignorisao: svaki put kada bih pogledao `docker stats` na svom Hetzner VPS-u, Karakeep je bio ubedljivo najteži kontejner. Server od 7,6 GB RAM-a, 25 servisa i jedna Node aplikacija koja zauzima **1,32 GB** rezidentne memorije za ono što je, u mom slučaju, samo glorifikovana lista linkova sa snimcima ekrana.
+---
 
-Slobodna RAM memorija je pala na **1,4 GB**, swap je bio popunjen na 2,0 / 2,0 GB, a Postgres (ograničen na 768 MB) je dostizao 61% iskorišćenosti. Ništa nije gorelo, ali rezerva je prestala da deluje kao rezerva.
 
-Ovaj post je priča o tome kako sam to razvezao. Postalo je tri stvari, redom: revizija, migracija i zatim, jer delovi sa police nisu baš odgovarali, mali Go projekat.
 
-## Revizija
+Neko vreme sam zatvarao oči pred tim: svaki put kada bih pogledao `docker stats` na svom Hetzner VPS-u, Karakeep je ubedljivo bio najteži kontejner. Mašina sa 7,6 GB RAM-a, 25 servisa — i jedna Node aplikacija koja drži **1,32 GB** rezidentne memorije za ono što je, u mom slučaju, bio samo nabudženi spisak linkova sa screenshotovima.
 
-Prvi korak je bio da se utvrdi šta je zapravo trošilo najviše resursa. `docker stats --no-stream` i `for f in /proc/*/status; do awk '/^VmSwap:/{if($2>0)print …}' $f; done` su rangirali sve po memoriji i po rezidentnosti u swap-u. Prvih šest:
+Dostupne memorije ostalo je **1,4 GB**, swap je bio zakucan na 2,0 / 2,0 GB, a Postgres sa limitom od 768 MB stizao je do 61% iskorišćenosti. Ništa nije gorelo, ali rezerva je prestala da deluje kao rezerva.
 
-| Kontejner | RAM |
-|---|---:|
-| `karakeep-web` | 1.32 GB |
-| `memory-embeddings` (TEI za RAG) | 964 MB |
-| `authentik-server` | 728 MB |
-| `city_dashboard` | 622 MB |
-| `infra-postgres` | 469 MB |
-| `authentik-worker` | 281 MB |
+Ovo je priča o tome kako sam to raspetljao. Na kraju su se izdvojila tri koraka: audit, migracija i — pošto gotova rešenja nisu sasvim legla — mali Go projekat.
 
-Swap od 2 GB bio je skoro potpuno „hladan“. `vmstat` je pokazivao `si=2, so=3 kB/s`: swap was full, ali aktivnog swap-ovanja zapravo nije bilo. Kernel je prebacio u swap neaktivne procese (TEI se pokreće jednom u 30 minuta, a radnici Evening News-a su takođe periodični) i držao aktivne stranice u RAM-u. Taj pritisak je bio školski primer zdravog ponašanja sistema, a ne stvarni problem.
+## Audit
 
-Prava ispravka je bila jednostavna: povukao sam novu Karakeep sliku (njihov `:release` tag je zaostajao tri meseca), dodao drugi swap fajl od 4 GB i smanjio `vm.swappiness` sa Ubuntu-ove podrazumevane vrednosti od 60 na 20. Nakon toga:
+Prvo je trebalo razumeti šta zapravo jede memoriju. `docker stats --no-stream` i `for f in /proc/*/status; do awk '/^VmSwap:/{if($2>0)print …}' $f; done` sortirali su sve po potrošnji memorije i količini podataka u swap-u. Prvih šest kontejnera izgledalo je ovako:
 
-| Metrika | Pre | Posle |
-|---|---:|---:|
-| Koristi se RAM | 5.4 GB | 4.4 GB |
-| Dostupno | 1.4 GB | 2.7 GB |
-| Swap | 2.0 / 2 GB (100%) | 1.9 / 6 GB (32%) |
+|Kontejner|RAM|
+|---|---|
+|`karakeep-web`|1.32 GB|
+|`memory-embeddings` (TEI za RAG)|964 MB|
+|`authentik-server`|728 MB|
+|`city_dashboard`|622 MB|
+|`infra-postgres`|469 MB|
+|`authentik-worker`|281 MB|
 
-Jednostavna nadogradnja verzije Karakeepa je smanjila njegov RAM sa 1,32 GB na 818 MB, što je ušteda od oko 500 MB samo zahvaljujući svežem procesu i čistom Node heap-u. Mašina je ponovo prodisala.
+Swap od 2 GB bio je skoro potpuno „hladan“. `vmstat` je pokazivao `si=2, so=3 kB/s`: swap je bio pun, ali nije bilo aktivnog stalnog prebacivanja tamo-vamo. Kernel je u swap izbacio neaktivne podatke — TEI se pokreće jednom u 30 minuta, worker-i za Evening News takođe rade periodično — i zadržao vruće stranice u RAM-u. Taj pritisak na memoriju bio je školski primer zdravog ponašanja sistema, a ne pravi problem.
 
-Ali kada jednom skineš 500 MB sa cilja od 800 MB, počneš da se pitaš da li ti uopšte treba tih 800 MB.
+Pravo rešenje bilo je jednostavno: povukao sam svež Karakeep image — njihov `:release` tag kasnio je tri meseca — dodao drugi swap fajl od 4 GB i spustio `vm.swappiness` sa Ubuntu podrazumevanih 60 na 20. Posle toga stanje je izgledalo ovako:
+
+|   |   |   |
+|---|---|---|
+|Metrika|Pre|Posle|
+|RAM u upotrebi|5.4 GB|4.4 GB|
+|Dostupno|1.4 GB|2.7 GB|
+|Swap|2.0 / 2 GB (100%)|1.9 / 6 GB (32%)|
+
+Običan update Karakeep-a spustio mu je potrošnju RAM-a sa 1,32 GB na 818 MB: oko 500 MB manje samo zahvaljujući svežem procesu i čistom Node heap-u. Mašina je opet prodisala.
+
+Ali kada skineš 500 MB sa procesa koji i dalje zauzima oko 800 MB, neminovno počneš da se pitaš: da li mi tih 800 MB uopšte treba?
 
 ## Izbor
 
-Karakeep ima ozbiljne prednosti: automatsko tagovanje pomoću veštačke inteligencije, Chrome-om vođen pipeline za snimanje stranica i ekrana, i nativne mobilne aplikacije sa share-proširenjima. Jednakost u mom slučaju je da su većina sačuvanih stavki URL-ovi prosleđeni iz Telegrama, koje kasnije čitam na iOS-u. AI oznake su lepa stvar, ali ne i neophodna. Arhiva snimaka ekrana je takođe lepa stvar, ali funkcionalan share sheet na mobilnim uređajima je obavezan.
+Karakeep ima stvarne prednosti: automatsko tagovanje pomoću AI-ja, snimke stranica i screenshotove preko Chrome-a, nativne mobilne aplikacije sa share ekstenzijama. Ali u mom slučaju skoro sve što čuvam jesu linkovi prosleđeni iz Telegrama, koje kasnije čitam na iOS-u. AI tagovi su prijatna stvar, ali nisu neophodni. Arhiva screenshotova takođe. Pouzdan put iz mobilnog share sheeta jeste kritičan.
 
-Moj prvi instinkt bio je [linkding](https://github.com/sissbruecker/linkding). Python/Django, oko 100 MB rezidentno, i neobično bogat ekosistem trećih strana: tri iOS aplikacije (LinkBuddy, Linkdy, LinkThing), četiri Android klijenta (LinkBuddy, Linkdy, Linklater, Pinkt), nekoliko Telegram botova, proširenja za pretraživače, čak i "linkding-injector" koji prikazuje vaše sačuvane linkove unutar Google ili DuckDuckGo rezultata. Radio bi.
+Prvi kandidat bio je [linkding](https://github.com/sissbruecker/linkding). Python/Django, oko 100 MB u memoriji i neobično bogat ekosistem aplikacija trećih strana: tri iOS aplikacije (LinkBuddy, Linkdy, LinkThing), četiri Android klijenta (LinkBuddy, Linkdy, Linklater, Pinkt), nekoliko Telegram botova, ekstenzije za browser i čak `linkding-injector`, koji prikazuje vaše sačuvane linkove unutar rezultata Google-a ili DuckDuckGo-a. Tehnički bi završio posao.
 
-Ono što me zaustavilo bio je UI. linkding je kompetentan interni alat, gust i funkcionalan. Estetika je "ticket tracker 2019", i ja bih gledao u ovu stvar svakodnevno, u svoje slobodno vreme. To nije tehnička zamerka, ali je prava.
+Zaustavio me je interfejs. linkding je solidan interni alat: zbijen i funkcionalan. Ali estetika mu je „ticket tracker iz 2019“, a ja bih u to gledao svakog dana, u svoje slobodno vreme. To nije tehnički argument, ali jeste stvaran.
 
-Sledeći na listi bio je [Readeck](https://readeck.org/). Iz iste Go porodice kao i ostatak mog steka, oko 60 MB rezidentne memorije, uz OPDS podršku za slanje obeleživača na e-čitač u EPUB formatu. Prethodni put kada sam ga razmatrao, odustao sam jer nije bilo nativnih mobilnih aplikacija. Ovog puta sam pogledao napomene o izdanju i otkrio da je [verzija v0.22 iz marta 2026.](https://readeck.org/en/blog/202602-readeck-22/) donela iOS aplikaciju sa OAuth-om i offline čitanjem, uz aktivan Android klijent na [F-Droid-u](https://f-droid.org/packages/de.readeckapp/). Ta prepreka je sada uklonjena.
+Sledeći na listi bio je [Readeck](https://readeck.org/): iz iste Go porodice kao ostatak mog steka, oko 60 MB u memoriji i OPDS podrška za slanje obeleživača na e-čitač kao EPUB. Prethodni put sam ga odbacio jer nije imao nativne mobilne aplikacije. Ovog puta sam pogledao release notes i video da je [v0.22 u martu 2026.](https://readeck.org/en/blog/202602-readeck-22/) doneo iOS aplikaciju sa OAuth-om i offline čitanjem, plus aktivan Android klijent na [F-Droid-u](https://f-droid.org/packages/de.readeckapp/). Glavni blokator je nestao.
 
-[Shiori](https://github.com/go-shiori/shiori) bio je na listi radi potpunosti. Go binarno, oko 30 MB, namerno minimalno: nema mobilnih aplikacija, nema AI, beta-stage proširenje za pretraživač. Pravi alat za nekoga, pogrešan za mene.
+[Shiori](https://github.com/go-shiori/shiori) bio je na listi radi potpunosti. Go binarni fajl, oko 30 MB, namerno minimalan: bez mobilnih aplikacija, bez AI-ja, browser ekstenzija još u beta fazi. Pravi alat za nekoga, pogrešan za mene.
 
-Jedina preostala realna zamerka za Readeck bilo je Karakeep-ovo automatsko tagovanje pomoću AI-ja. Razmišljao sam o tome neko vreme. Dosadniji odgovor je da u praksi skoro nikada nisam pretraživao obeleživače po tagovima koje je Karakeep generisao; bili su zanimljivi za gledanje nakon čuvanja, ali ne i ključ za pronalaženje. Zanimljiviji odgovor je da uz MCP server ispred Readecka, AI tagovanje postaje BYO-LLM: Claude može da pozove `readeck_get_article`, sažme ga i pozove `readeck_add_labels` na zahtev i po mom ukusu. To nije funkcija koju gubim, već je samo premeštam na mesto koje u potpunosti kontrolišem.
+Preostali pošten argument protiv Readeck-a bilo je Karakeep-ovo automatsko AI tagovanje. Sedeo sam neko vreme sa tim pitanjem. Dosadan odgovor: u praksi skoro nikada nisam tražio obeleživače po tagovima koje je Karakeep generisao; bilo ih je prijatno videti posle čuvanja, ali nisu bili ulazna tačka za pretragu. Zanimljiviji odgovor: sa MCP serverom ispred Readeck-a, AI tagovanje postaje BYO-LLM. Claude može da pozove `readeck_get_article`, ukratko prepriča članak i po potrebi pozove `readeck_add_labels` sa tagovima po mom ukusu. To nije funkcija koju gubim. To je funkcija koju premeštam tamo gde sam kontrolišem ponašanje.
 
-Readeck je pobedio. Korisničko iskustvo čitanja je čistije nego na linkding-u, situacija sa mobilnim aplikacijama je sada zadovoljavajuća, u pitanju je Go binarni fajl, ima OPDS za e-čitač, a zamerka oko AI tagovanja se ispostavila kao rešiva, a ne fatalna. Jedini kompromis koji ostaje jeste nedostatak punih Chrome snimaka ekrana. Readeck izdvaja tekst članka i čuva lokalne resurse, ali ne čuva kompletan vizuelni arhiv stranice. Za način na koji koristim menadžer obeleživača, to je fer razmena.
+Readeck je pobedio: čistiji UX za čitanje, sada dovoljno ubedljiv mobilni deo, Go binarni fajl, OPDS za e-čitač, a zamerka oko AI tagova ispostavila se kao rešiva, ne fatalna. Jedini kompromis koji ostaje jeste nedostatak punih Chrome snapshotova. Readeck izvlači tekst članka i čuva ugrađene resurse, ali ne čuva vizuelnu arhivu stranice. Za moj način korišćenja menadžera obeleživača to je poštena razmena.
 
 ## Povezivanje
 
-Dva postojeća dela infrastrukture su nosila implementaciju: deljeni Postgres (`infra-postgres`) i authentik SSO.
+Deploy se oslanjao na dva već postojeća dela infrastrukture: deljeni Postgres (`infra-postgres`) i authentik SSO.
 
-Za Postgres sam samo kreirao `readeck_user` ulogu i `readeck` bazu podataka u istoj instanci koju Authentik i nekoliko drugih servisa već koriste. Readeck kontejner se povezuje sa `READECK_DATABASE_SOURCE=postgres://readeck_user:…@infra-postgres-1:5432/readeck?sslmode=disable`. Jedan backup pipeline pokriva sve.
+Za Postgres sam samo kreirao ulogu `readeck_user` i bazu `readeck` u istoj instanci koju već koriste Authentik i još nekoliko servisa. Readeck kontejner se povezuje preko `READECK_DATABASE_SOURCE=postgres://readeck_user:…@infra-postgres-1:5432/readeck?sslmode=disable`. Jedan backup pipeline pokriva sve.
 
 SSO je bio teži nego što sam očekivao.
 
-Readeck podržava prosleđenu autentifikaciju (forwarded authentication) iz kutije: čita `Remote-User`, `Remote-Email` i `Remote-Groups` zaglavlja od poverljivog reverznog proksija. Authentik proxy outpost emituje `X-authentik-username`, `X-authentik-email` i `X-authentik-groups`. Ugrađeni middlewares u Traefik-u ne mogu da preimenuju zaglavlja. Mogu da postave statička prilagođena zaglavlja, ali ne mogu da ih generišu na osnovu vrednosti iz dolaznih zaglavlja.
+Readeck podržava forwarded authentication iz kutije: čita zaglavlja `Remote-User`, `Remote-Email` i `Remote-Groups` od pouzdanog reverse proxy-ja. Authentik proxy outpost šalje `X-authentik-username`, `X-authentik-email` i `X-authentik-groups`. Ali ugrađeni middleware-i u Traefik-u ne umeju da preimenuju zaglavlja. Mogu da postave statička custom zaglavlja, ali ne mogu da sastave njihove vrednosti iz dolaznih zaglavlja.
 
-Moj prvi pokušaj bio je Caddy sidecar ispred Readecka:
+Moj prvi pokušaj bio je Caddy sidecar ispred Readeck-a:
 
-```caddyfile
+```
 :8080 {
   reverse_proxy readeck:8000 {
     header_up Remote-User   {http.request.header.X-Authentik-Username}
@@ -80,11 +89,11 @@ Moj prvi pokušaj bio je Caddy sidecar ispred Readecka:
 }
 ```
 
-To je radilo: oko 10 MB RAM-a za shim, dva kontejnera po servisu, ali je funkcionisalo ispravno.
+Radilo je: oko 10 MB RAM-a za taj most, dva kontejnera po servisu, ali funkcionalno ispravno.
 
-Zatim sam krenuo da tražim čišći put i našao sam ga: mape opsega Authentik mogu vratiti poseban ključ, `ak_proxy.additionalHeaders`, koji outpost emituje kao proizvoljna zaglavlja odgovora. Mapa opsega za Readeck postala je:
+Zatim sam krenuo da tražim čistiji put i našao ga: scope mappings u Authentik-u mogu da vrate poseban ključ `ak_proxy.additionalHeaders`, koji outpost šalje kao proizvoljna response zaglavlja. Scope mapping za Readeck postao je:
 
-```python
+```
 return {
     "ak_proxy": {
         "user_attributes": request.user.group_attributes(request),
@@ -98,32 +107,38 @@ return {
 }
 ```
 
-Sve je rešeno jednim specifičnim `authResponseHeaders=…,Remote-User,Remote-Email,Remote-Groups` na forwardAuth middleware-u unutar Traefik labela (oznaka), bez ikakvog sidecara. Ideja sa Caddy-jem je tiho umrla.
+Na kraju je bilo dovoljno jedno Readeck-specific pravilo `authResponseHeaders=…,Remote-User,Remote-Email,Remote-Groups` na forwardAuth middleware-u u Traefik labelama, bez dodatnog sidecar kontejnera. Ideja sa Caddy-jem je tiho umrla.
 
 Tokom testiranja pojavila su se još dva ograničenja:
 
-1. **Mobilne aplikacije koriste API tokene, a ne OAuth kolačiće.** Autentifikacija svakog `/api/*` zahteva kroz Authentik bi onemogućila rad iOS aplikacije i bilo kog klijenta koji koristi Bearer token. Rešenje: drugi Traefik ruter za `Host(read.dzarlax.dev) && PathPrefix(/api)` koji zaobilazi SSO middleware i prosleđuje zahteve direktno Readeck-u. Readeck samostalno obrađuje Bearer autentifikaciju za te zahteve.
-2. **Let's Encrypt mi je uveo rate limit.** Pokrenuo sam deployment pre nego što se DNS zapis propagirao. Pet brzih ACME neuspeha pokrenulo je blokadu „previše neuspelih autorizacija za `read.dzarlax.dev`, pokušajte ponovo nakon...“. Sačekao sam da prođe taj prozor, restartovao kontejner, i sertifikat je izdat iz prvog pokušaja. Lekcija: ne puštajte u rad rutu sa TLS terminacijom dok DNS zaista ne postane aktivan.
+1. **Mobilne aplikacije koriste API tokene, ne OAuth cookies.** Da je svaki zahtev ka `/api/*` išao kroz Authentik, to bi slomilo iOS aplikaciju i svaki klijent sa Bearer tokenom. Rešenje: drugi Traefik router za `Host(read.dzarlax.dev) && PathPrefix(/api)`, koji zaobilazi SSO middleware i šalje zahteve direktno u Readeck. Readeck sam obrađuje Bearer autentifikaciju za te zahteve.
 
-## Alat
+2. **Let's Encrypt me je rate-limitovao.** Pustio sam deploy pre nego što se DNS zapis propagirao. Pet brzih ACME grešaka aktiviralo je blokadu „too many failed authorisations for `read.dzarlax.dev`, retry after …“. Sačekao sam da prozor istekne, restartovao kontejner i sertifikat je izdat iz prvog pokušaja. Lekcija: ne podizati TLS rutu dok DNS zaista nije živ.
 
-Ovo je mesto gde je prestalo biti migracija i počelo biti projekat.
 
-Stari pipeline Telegram→Karakeep koristio je [karakeepbot](https://github.com/madh93/karakeepbot), Go bot treće strane koji koristi Karakeep API. Koristio sam isti Telegram bot identitet u BotFather-u (i isti token), ali novi backend komunicira preko drugačijeg API-ja. Zato je morao da se napiše novi program koji će razgovarati sa njim.
+## Alatni paket
 
-Takođe sam želeo Readeck unutar Claude-a. Moji postojeći MCP serveri za ličnu memoriju i kalendar su već postali toliko korisni da je dodavanje komandi „pretraži moje obeleživače“ i „pročitaj ovaj članak“ delovalo očigledno vredno. Bilo je lakše to implementirati u okviru iste baze koda koja pokreće bota, pošto dele zajednički API klijent.
+Tu migracija prestaje da bude samo migracija i postaje projekat.
 
-Repozitorijum je [Dzarlax-AI/readeck_toolkit](https://github.com/Dzarlax-AI/readeck_toolkit): jedan Go modul, dva binarna fajla (`cmd/bot`, `cmd/mcp`), jedna Docker slika. Oblik koji je nastao nakon nekoliko iteracija:
+Staru integraciju Telegram→Karakeep opsluživao je [karakeepbot](https://github.com/madh93/karakeepbot), Go bot treće strane preko Karakeep API-ja. U BotFather-u sam ostavio istog bota i iskoristio postojeći token, ali novi backend govori sa drugim API-jem. Znači, trebao mi je novi kod za Readeck.
 
-- **Bot** je višekorisnički (multi-tenant) preko `config.toml`. Svaki `[[tenants]]` blok mapira Telegram ID korisnika na Readeck API token. Dolazna poruka → pronađi ID pošiljaoca → iskoristi taj korisnički token za pozivanje Readeck-a → obeleživač završava na pravom nalogu. Nepoznati pošiljaoci se tiho ignorišu. Dodavanje novog korisnika (npr. za zajedničku upotrebu u domaćinstvu) ide ovako: kreira se Readeck API token u Podešavanjima → API tokeni, pošalje se poruka `/whoami` botu da se dobije numerički ID, i zatim se doda novi tenant blok u konfiguraciju i pokrene `docker compose restart bot`.
-- **MCP** je suprotan: ne čuva stanje i nema kredencijale na serveru. Server poznaje samo osnovni URL Readeck-a. Svaki MCP klijent koji se povezuje dostavlja sopstveni Readeck token preko `X-API-Key` zaglavlja prilikom povezivanja; tool handler preuzima token iz konteksta zahteva i konstruiše Readeck klijenta za svaki poziv. Jedna MCP instanca se može bezbedno deliti: Readeck sprovodi kontrolu pristupa na nivou tokena. Nema konfiguracije korisnika na serveru, niti tajni na disku.
+Hteo sam i Readeck unutar Claude-a. Moji MCP serveri za ličnu memoriju i kalendar već su postali dovoljno korisni da su komande „pretraži moje obeleživače“ i „pročitaj ovaj članak“ izgledale kao očigledan sledeći korak. Najlakše je bilo uraditi to u istoj kodnoj bazi kao bot, jer dele isti API klijent.
 
-Ovde su takođe dva slepa kraja, vredna pomena:
+Repozitorijum je [Dzarlax-AI/readeck_toolkit](https://github.com/Dzarlax-AI/readeck_toolkit): jedan Go modul, dva binarna fajla (`cmd/bot`, `cmd/mcp`), jedna Docker slika. Posle nekoliko iteracija dobio je ovaj oblik:
 
-- **Prvobitni dizajn MCP-a je koristio SSE transport.** `NewSSEServer` iz biblioteke `mcp-go` bio je najlakši podrazumevani izbor. Radio je lokalno. Međutim, iza Traefik-ovog `stripprefix` middleware-a, SSE događaj za `endpoint` je oglašavao `/message?sessionId=…` bez prefiksa `/readeck`, pa je klijent upućivao zahteve na pogrešnu rutu. Rešavanje ovoga je značilo uklanjanje `stripprefix` pravila i obaveštavanje servera o punoj javnoj putanji. Zatim sam ponovo proverio specifikaciju i otkrio da se **SSE sada smatra zastarelim**. Moderni MCP serveri bi trebali da koriste Streamable HTTP (jedan POST endpoint, uz opcioni chunked streaming odgovor). Na kraju je `server.NewStreamableHTTPServer(s, server.WithStateLess(true), server.WithEndpointPath("/readeck/mcp"))` bio i čistije i jednostavnije rešenje za multi-tenant arhitekturu.
-- **Prvobitni `config.toml` je imao zaseban `[mcp]` odeljak sa `tenant` poljem** kako bi MCP mogao da odabere u ime kog korisnika deluje. Nakon prelaska na `X-API-Key` po zahtevu, ceo taj odeljak je obrisan. MCP-u je sada potreban samo `[readeck].base_url`; identitet korisnika se određuje na osnovu zaglavlja.
+- **Bot** podržava više korisnika kroz `config.toml`. Svaki `[[tenants]]` blok vezuje Telegram user id za Readeck API token. Dolazna poruka → pronađi id pošiljaoca → uzmi token tog korisnika → pozovi Readeck → obeleživač završi na pravom nalogu. Nepoznati pošiljaoci se tiho ignorišu. Dodavanje nove osobe, na primer za zajedničku kućnu upotrebu, izgleda ovako: ona napravi Readeck API token u Settings → API tokens, pošalje botu `/whoami`, dobije svoj numerički id, vi dodate novi `[[tenants]]` blok i pokrenete `docker compose restart bot`.
 
-Konačna površina alata (devet funkcija):
+- **MCP** je suprotan: bez stanja i bez kredencijala na serveru. Server zna samo Readeck base URL. Svaki MCP klijent pri povezivanju šalje svoj Readeck token kroz `X-API-Key` zaglavlje; handler alata vadi token iz konteksta zahteva i za svaki poziv pravi Readeck klijent. Jedna MCP instanca može bezbedno da se deli između više ljudi: Readeck ograničava pristup po tokenu. Nema korisničke konfiguracije na serveru, nema tajni na disku.
+
+
+Vredi pomenuti i par ćorsokaka:
+
+- **Prvi MCP dizajn koristio je SSE transport.** `NewSSEServer` iz biblioteke `mcp-go` delovao je kao najlakši podrazumevani izbor. Radio je lokalno. Ali iza Traefik `stripprefix` middleware-a, SSE događaj `endpoint` oglašavao je `/message?sessionId=…` bez prefiksa `/readeck`, pa je klijent nastavljao na pogrešnu rutu. Da bi se to popravilo, trebalo bi izbaciti `stripprefix` i reći serveru punu javnu putanju. Zatim sam ponovo proverio specifikaciju i video da se **SSE sada smatra legacy pristupom**. Današnji MCP serveri treba da koriste Streamable HTTP: jedan POST endpoint, uz opcioni streaming odgovor. `server.NewStreamableHTTPServer(s, server.WithStateLess(true), server.WithEndpointPath("/readeck/mcp"))` na kraju je bio čistiji i lakši za razumevanje u višekorisničkoj postavci.
+
+- Prvi `config.toml` imao je poseban `[mcp]` odeljak sa poljem `tenant` da bi MCP znao u čije ime radi. Posle prelaska na `X-API-Key` po zahtevu, ceo taj odeljak je nestao. MCP-u je sada potreban samo `[readeck].base_url`; identitet korisnika dolazi iz zaglavlja.
+
+
+Finalni skup alata ima devet funkcija:
 
 ```
 readeck_save           save URL, optional title + labels
@@ -137,16 +152,16 @@ readeck_delete         permanent delete
 readeck_list_labels    every label with bookmark count
 ```
 
-`readeck_get_article` je funkcija koja zaista pokazuje svoju vrednost unutar Claude-a. Prirodan prompt je nešto poput „pronađi moj sačuvani članak o Postgres `shared_buffers` i sažmi njegove konkretne preporuke“. Claude poziva `readeck_search` sa upitom, bira najrelevantniji ID sa vraćene liste, poziva `readeck_get_article` i pravi sažetak. Sa moje strane, ja čak i ne otvaram web interfejs. Povežite ovo sa `readeck_add_labels` i dobijate BYO-LLM tagger koji rešava nedostatak Karakeep-ovih automatskih oznaka iz prethodnog odeljka.
+`readeck_get_article` je funkcija zbog koje MCP zaista zaslužuje mesto unutar Claude-a. Prirodan zahtev zvuči otprilike ovako: _„pronađi moj sačuvani članak o Postgres_ `_shared_buffers_` _i sažmi njegove konkretne preporuke“_. Claude pozove `readeck_search`, izabere najrelevantniji id iz liste, pozove `readeck_get_article` i napravi sažetak. Ja pritom uopšte ne otvaram web interfejs. U paru sa `readeck_add_labels`, to postaje BYO-LLM tagger koji zatvara Karakeep-ovu rupu iz prethodnog odeljka.
 
 ## Gde je završilo
 
-Bot i MCP zajedno koriste svega **7 MB** RAM-a u stanju mirovanja. Karakeep, koji sam zaustavio ali zadržao na disku dve nedelje za svaki slučaj, zauzimao je 818 MB. To je 47 puta veći otisak po servisu, u zamenu za nedostatak vizuelnih snimaka stranica, nešto manje ispoliran iOS doživljaj i oko tri popodneva rada.
+Bot i MCP zajedno troše svega **7 MB** RAM-a u mirovanju. Karakeep, koji sam zaustavio ali ostavio na disku dve nedelje za slučaj da se pokajem, trošio je 818 MB. Razlika u potrošnji memorije je 47 puta za ceo alatni stek. Zauzvrat sam izgubio vizuelne screenshotove stranica, dobio malo manje ispolirano iOS iskustvo i potrošio otprilike tri slobodna popodneva.
 
-Uklanjanje Karakeepa je zakazano u Todoist-u za dve nedelje, dovoljno dugo da otkrijem šta mi nedostaje. Do sada je odgovor "automatski AI tagovi, povremeno", što je tačno ta rupa koju MCP može popuniti čim sednem i napišem Claude prompt za to.
+Brisanje Karakeep-a zakazano je u Todoist-u za dve nedelje unapred, dovoljno daleko da stignem da vidim šta će mi nedostajati. Za sada je odgovor: „automatski AI tagovi, povremeno“, što je upravo rupa koju MCP može da popuni čim sednem i napišem Claude prompt za to.
 
-## Šta je sledeće
+## Šta dalje?
 
-Očigledan korak za v2 jeste save-hook u botu. Trenutno bot samo poziva `POST /api/bookmarks` i odgovara. Ako ga proširim da šalje i `POST {id, url, manual_labels}` na `save_hook_url` konfigurisan za svakog korisnika ponaosob, bilo šta na prijemnoj strani (Claude rutina, n8n workflow ili jednostavan skript sa API ključem modela) može preuzeti članak preko MCP-a, generisati AI tagove i sažetak, i vratiti ih nazad preko `readeck_add_labels` uz ažuriranje opisa. Građevni blokovi su već tu: bot se uredno aktivira pri čuvanju, a MCP može da čita i piše sve što je potrebno. Nedostaje samo webhook koji bi to povezao. To je otprilike jedno veče posla i rešava automatski deo nedostatka AI oznaka, bez ugrađivanja LLM-a u sam alat. Pošto je poenta bila BYO-LLM, hook treba da ostane hook.
+Očigledna v2 je save hook u botu. Trenutno bot samo radi `POST /api/bookmarks` i odgovara. Ako ga proširim tako da šalje i `POST {id, url, manual_labels}` na `save_hook_url` podešen po korisniku, bilo šta na prijemnoj strani — Claude rutina, n8n workflow ili mali skript sa API ključem modela — može da povuče članak kroz MCP, generiše AI tagove i sažetak, pa da ih upiše nazad kroz `readeck_add_labels` i ažuriranje opisa. Svi građevni blokovi su već tu: bot se uredno aktivira pri čuvanju, MCP ume da čita i piše sve što treba. Nedostaje samo webhook lepak. To je otprilike jedno veče posla i zatvara potrebu za automatskim tagovanjem bez ugrađivanja LLM-a direktno u kodnu bazu. Cela poenta je bila BYO-LLM, pa neka hook ostane hook.
 
-Repo: [github.com/Dzarlax-AI/readeck_toolkit](https://github.com/Dzarlax-AI/readeck_toolkit). Licenciran je pod MIT-om, a multi-arch Docker imidž se nalazi na `ghcr.io/dzarlax-ai/readeck-toolkit`. Čak i za jednog korisnika bot opravdava svoje postojanje: iOS share sheet šalje URL direktno njemu u jednom tapu, bot ga čuva sa opcionalnim `#hashtag` oznakama i odgovara sa linkom ka Readeck-u, tako da nikada ne morate da otvarate web interfejs samo da biste sačuvali link. Multi-tenant konfiguracija je tu u slučaju da želite da podelite instancu sa partnerom ili malim timom. MCP server je namenjen svima koji koriste Claude (ili bilo koji drugi MCP-kompatibilan klijent) sa sopstvenim Readeck-om.
+Repo: [github.com/Dzarlax-AI/readeck_toolkit](https://github.com/Dzarlax-AI/readeck_toolkit). Licenca je MIT, a multi-arch image je dostupan na `ghcr.io/dzarlax-ai/readeck-toolkit`. Bot ima smisla čak i za jednog korisnika: iOS share sheet pošalje URL pravo u njega jednim tapom, bot ga sačuva sa opcionim `#hashtag` oznakama i vrati Readeck link. Više ne moraš da otvaraš web interfejs samo da bi sačuvao link. Konfiguracija za više korisnika dobro dođe ako poželiš da podeliš instancu sa partnerom ili malim timom. MCP server je za svakoga ko želi da poveže Claude — ili bilo koji MCP-kompatibilan klijent — sa sopstvenim Readeck-om.

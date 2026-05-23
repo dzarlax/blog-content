@@ -126,7 +126,7 @@ The fix was to introduce a fifth phase metric, `sleep_unspecified`. The wire con
 }
 ```
 
-iOS 2.3 emits `sleep_unspecified` only when the session has no `.asleepDeep` / `.asleepREM` / `.asleepCore` markers anywhere. Sources that report stages continue to emit `sleep_core` as the real measurement. After the rollout, RingConn-only and iPhone-only nights stopped landing in `sleep_core` and started landing in `sleep_unspecified` instead.
+v2.3 emits `sleep_unspecified` only when the session has no `.asleepDeep` / `.asleepREM` / `.asleepCore` markers anywhere. Sources that report stages continue to emit `sleep_core` as the real measurement. After the rollout, RingConn-only and iPhone-only nights stopped landing in `sleep_core` and started landing in `sleep_unspecified` instead.
 
 Server-side changes were small and ordered to stay backward-compatible at every step:
 

@@ -1,79 +1,85 @@
 ---
-title: "Kontrolna tabla zdravlja, Deo 8: Pitanje pre nego što kažem"
-description: "Deo 8 mog dnevnika izgradnje Panoa za zdravlje: najnoviji deo sistema, jutarnja provera jednim tapom putem Telegrama. Još uvek nije dokazana kao korisna, i dalje je pod nadzorom, sa eksplicitnim neupotrebama kako bi se zaštitilo od neispravnih režima na koje je upozoravao deo 6."
+title: "Health Dashboard, 8. deo: prvo pitati, pa govoriti"
+description: "Osmi deo mog build log-a za Health Dashboard: najsvežiji deo sistema — jutarnji one-tap check-in preko Telegrama. Još nije dokazao svoju korist, pod posmatranjem je i ima eksplicitne non-uses, da ne ponovi failure modes na koje je upozoravao 6. deo."
 date: 2026-05-18
-lastmod: "2026-05-21"
-draft: true
-tags: ["build-logs", "pet-projects", "systems-automation"]
-series: "health-dashboard"
+lastmod: 2026-05-22
+draft: false
+tags:
+  - build-logs
+  - pet-projects
+  - systems-automation
+series: health-dashboard
 series_part: 8
 cover: ""
 toc: true
 ---
 
-Deo 6 je rekao: subjektivni unos ne može da potvrdi formulu za stres. Ta pravila važe. Formula koja se automatski podešava u odnosu na korisnikovo samoporočanje postaje zatvoreni krug bez spoljnjeg referenta. Korisnik racionalizuje post-hoc, formula se ažurira prema racionalizaciji, a sledeći krug samoporočanja je pristrasan prethodnim ishodom formule. Lek za to je da se rubrika drži spoljašnja: HRV sledećeg jutra, RHR pomak, arhitektura sna. Brojevi koje korisnik svesno ne zapisuje.
+U 6. delu formulisano je pravilo: subjective input ne može da potvrdi formulu za stres. To pravilo ostaje na snazi. Formula koja se automatski podešava na user self-report postaje zatvorena petlja bez spoljne reference. Korisnik racionalizuje post-hoc, formula se ažurira ka toj racionalizaciji, a sledeći krug samoizveštavanja biva iskrivljen prethodnim rezultatom formule. Lek je držati rubric spoljašnjom: HRV sledećeg jutra, pomeraj RHR, arhitektura sna. Brojevi koje korisnik ne zapisuje svesno.
 
-Zašto sam, nekoliko nedelja kasnije, poslao jutarnju proveru jednim tapom koja pita korisnika kako se oseća?
+Zašto sam onda, nekoliko nedelja kasnije, pustio jutarnji one-tap check-in koji pita korisnika kako se oseća?
 
-Zato što se pravilo primenilo na kalibraciju. Nije se odnosilo na sve što bi subjektivni unos mogao da radi, bar u teoriji. Ovaj deo je o tome šta bi te druge uloge mogle biti, i iskrena napomena na početku: **ovo je najnovija funkcija u celokupnoj seriji i ona koja još uvek nije dokazala svoju vrednost.** Nekoliko dana upotrebe u produkciji nije presuda. Provera se posmatra, a ne proglašava se uspešnom. Sve što sledi je dizajn kakav je danas i hipoteze koje stoje iza njega, a ne retrospektiva na rešeno pitanje.
+Zato što se pravilo odnosilo na kalibraciju. Nije zabranjivalo subjective input u svim drugim ulogama, bar u teoriji. Ovaj deo je o tome koje te druge uloge mogu biti, uz iskrenu napomenu unapred: **ovo je najsvežija funkcija u celoj seriji i ona koja još nije dokazala svoju korist.** Nekoliko dana upotrebe u production-u nije presuda. Check-in je pod posmatranjem, ne proglašava se uspešnim. Sve što sledi je današnji dizajn i hipoteze iza njega, a ne retrospektiva o već rešenom pitanju.
 
-## Šta je check-in, mehanički
+## Kako je check-in mehanički uređen
 
-Svako jutro, na istom tick-u raspoređivača koji bi poslao jutarnje izveštaje, server šalje Telegram poruku:
+Svakog jutra, na istom scheduler tick-u koji bi inače poslao jutarnji izveštaj, server šalje poruku u Telegram:
 
-```text
+```
 How do you feel today?
 [ Great ] [ OK ]
 [ Meh   ] [ Sick ]
 ```
 
-Četiri dugmeta na inline tastaturi[^inline-keyboard]. Dodirnite jedno, poruka se ažurira na "Sačuvano", jutarnji izveštaj se šalje nekoliko sekundi kasnije. Ako ne dođe dodir pre jutarnjeg ograničenja (`MorningCapHour`, obično 11:00 po lokalnom vremenu), red se označava `expired`, izveštaj se ipak šalje sa jednom linijom meke napomene ("Danas nema jutarnjeg check-ina"), a dodir koji stigne kasnije tog dana se beleži kao `late_answered` samo za analitiku.
+Četiri dugmeta inline keyboard-a[^inline-keyboard]. Tapneš jedno — poruka se ažurira na „Sačuvano“, jutarnji izveštaj se šalje nekoliko sekundi kasnije. Ako do morning cap-a (`MorningCapHour`, obično 11:00 po lokalnom vremenu) nema odgovora, red se označava kao `expired`, izveštaj se ipak šalje uz kratku meku napomenu („Danas jutarnji check-in nije popunjen“), a tap kasnije tog dana beleži se kao `late_answered` samo za analitiku.
 
-Oblik žice je Telegram callback. `callback_data`[^callback-data] je `checkin:<answer>:<YYYY-MM-DD>`. Najgori slučaj od 26 bajta, ispod Telegram-ovog limita od 64 bajta. Kada korisnik dodirne, Telegram POST-uje callback na `/api/telegram/webhook/<secret>`[^webhook] na serveru. Server validira tajni put, validira `X-Telegram-Bot-Api-Secret-Token` zaglavlje, traži zakupca po `chat_id` (tako da validan Telegram-potpisan callback usmeren na pogrešnog zakupca bude odbijen), parsira payload i zapisuje red.
+Format prenosa je Telegram callback. `callback_data`[^callback-data] je `checkin:<answer>:<YYYY-MM-DD>`. U najgorem slučaju 26 bajtova, ispod Telegram limita od 64 bajta. Kada korisnik tapne, Telegram šalje POST sa callback-om na `/api/telegram/webhook/<secret>`[^webhook] na serveru. Server proverava secret u putanji, validira `X-Telegram-Bot-Api-Secret-Token` header, traži tenant po `chat_id` — tako da Telegram-potpisan callback usmeren na pogrešan tenant bude odbijen — parsira payload i upisuje red.
 
-Ceo funkcionalitet je nekoliko stotina linija u Go jeziku, jedna tabela, dve hook funkcije raspoređivača i jedan webhook handler.
+Cela funkcija je nekoliko stotina linija Go koda, jedna tabela, dva scheduler hook-a i jedan webhook handler.
 
-## Zašto ova četiri dugmeta
+## Zašto baš ova četiri dugmeta
 
-Originalna ideja bila je skala od 1 do 5, na način na koji Whoop i Oura prikupljaju subjektivne unose. Odbacio sam je. Razlozi su isti kao i oni koje je deo 6 izložio za validaciju stresa, i oni se jednako odnose na bilo koju subjektivnu površinu, bez obzira na to za šta se podaci koriste u daljem toku:
+Prvobitna ideja bila je slider 1–5, slično tome kako Whoop i Oura prikupljaju subjektivne podatke. Odustao sam od toga. Razlozi su isti kao u 6. delu, gde se objašnjava validacija stresa, i jednako važe za bilo koji subjektivni interfejs, bez obzira na to čemu podaci kasnije služe:
 
-- Kontinuirana skala poziva na potvrdu predrasude. "Danas sam imao rok, pa sam sigurno bio pod stresom, zapis 4." Diskretne kategorije bez implicitnog poređenja između "nizak" i "srednji-nizak" smanjuju iskušenje da se pronađe odgovor koji potvrđuje rezultat.
-- Skale od 1 do 5 podrazumevano postavljaju "3" u zauzetim jutrima, a većina jutra je zauzeta. Tri od četiri diskretna dugmeta mogu se smestiti u jedan red na Telegram mobilnom, i nijedno od njih nije očigledno opcija "ne razmišljam".
-- Dalji podaci idu u kategorije. "Bolest" je poseban znak, a ne 4 na skali. Akcija se razlikuje (potpis bolesti u delu 6, preporuka AI se okreće ka odmoru), i ne želite to izgubiti u pomeranju od 1 piksela na skali.
+- Kontinuirana skala izaziva confirmation bias. „Danas sam imao deadline, znači sigurno sam bio pod stresom, upisaću 4“. Diskretne kategorije bez jasnog reda između „nisko“ i „srednje nisko“ smanjuju iskušenje da se traži odgovor koji potvrđuje ocenu.
 
-Četiri kategorije na koje sam došao približno odgovaraju: "iznad mog normalnog" (Odlično), "na moj normalan" (U redu), "ispod mog normalnog" (Mah), "ne osećam se dobro" (Bolest). Asimetrija tri dugmeta za dan koji je prilično normalan i jednog za bolest je namerna. Bolest je slučaj u kojem sistem najviše treba jasan signal koji ne može izvući samo iz fiziologije (podatak o temperaturi zgloba važi od oktobra 2025, RHR je zakašnjenjem, HRV je retka), i gde se ponašanje u daljem toku najviše menja. Davanje posebnog dugmeta je jeftinije nego da korisnik bira između "Mah" i "Bolest" na skali od 5 poena.
+- Slider-i 1–5 se zauzetim jutrima po default-u pretvaraju u „3“, a većina jutara je zauzeta. Tri od četiri diskretna dugmeta staju u jedan red mobilnog Telegrama, i nijedno nije očigledna opcija „ne razmišljam“.
 
-Naslovi su kratke engleske reči namerno izabrane. Telegram klijent prikazuje dugmad u unutrašnjoj tastaturi u uskom horizontalnom rasporedu, a duži prevodi bi se neugodno preklopili. Lokalizacija se odvija negde drugde (tekst poruke iznad dugmadi je potpuno lokalizovan), ali sama dugmad ostaju koncizna.
+- Downstream podaci ionako žele kategorije. „Sick“ je poseban flag, ne 4 na slider-u. Action se razlikuje: illness signature iz 6. dela, AI recommendation ide ka rest. Ne vredi izgubiti to zbog pomeranja slider-a za jedan piksel.
 
-## Za šta odgovor nije namenjen
 
-Tri eksplicitne neupotrebe, svaka od njih je bila iskušenje kojem sam morao da odolim:
+Četiri kategorije koje sam izabrao otprilike znače: „iznad moje normale“ (Great), „u mojoj normali“ (OK), „ispod moje normale“ (Meh), „bolestan sam“ (Sick). Asimetrija sa tri dugmeta za manje-više običan dan i jednim za bolest je namerna. Bolest je slučaj u kom sistemu posebno treba jasan signal koji ne može da izvede samo iz physiology: wrist temperature postoji tek od oktobra 2025, RHR kasni, HRV je sparse. I baš tu se downstream behaviour najviše menja. Posebno dugme je jeftinije nego terati korisnika da bira između „Meh“ i „Sick“ na petostepenoj skali.
 
-**Odgovor ne podešava β u formuli stresa.** Rubrika dela 6 zahteva četiri objektivna kanala (HRV sledećeg jutra, RHR sledećeg jutra, arhitektura sna, stabilnost test-rezultat) i prijava se ne pretvara u peti. Dodavanje kanala sa samoprijavom bi ponovo otvorilo tačno petlju povratnih informacija za koju rubrika postoji da bi je zatvorila.
+Labels su namerno kratke engleske reči. Telegram client renderuje inline-keyboard buttons u uskom horizontalnom rasporedu, i dugi prevodi bi se ružno lomili. Lokalizacija se dešava drugde: prompt text iznad dugmadi je potpuno lokalizovan, ali sama dugmad ostaju kratka.
 
-**Odgovor ne obučava ponovo podskore spremnosti.** Deo 4 je zatvorio Fazu 1 na naivnim osnovama jer linearni i stablo modeli nisu prešli unapred određeni prag. Dodavanje funkcije "korisnik je rekao meh danas" modelima je vrsta stvari koja *bi* podigla AUC, a taj podsticaj bi bio artefakt. Korisnikov dodir je visoko koreliran sa ulazima koje model već vidi (dodir "Meh" korelira sa jučerašnjim snom, koji model već čita). To bi bilo predviđanje samog sebe.
+## Za šta se odgovor ne koristi
 
-**Odgovor ne menja izračunate brojeve na kontrolnoj tabli.** Spremnost ostaje onakva kakvu je server izračunao. Prijava se pojavljuje kao zasebna potvrda u jednom redu na kontrolnoj tabli ("Vaš jutarnji odgovor: Meh"), postavljena pored brojeva, nikada ne mešajući se sa njima.
+Tri eksplicitna non-uses, svaki od njih iskušenje kojem je trebalo odoleti:
 
-Svaka od ovih neupotreba je konkretan komad koda koji *ne* postoji. Red prijave u `subjective_checkins` je pročitan tačno na dva mesta u kodnoj bazi: scheduler jutarnjeg izveštaja (za ograničavanje slanja) i renderer kontrolne table (za štampanje potvrde u jednom redu). Ništa drugo.
+**Odgovor ne podešava β u formuli stresa.** Rubric iz 6. dela zahteva četiri objective channels: HRV sledećeg jutra, RHR sledećeg jutra, sleep architecture, test-retest stability. Check-in ne postaje peti. Dodavanje self-reported channel-a otvorilo bi upravo onaj feedback loop koji rubric treba da zatvori.
 
-## Šta bi odgovor trebalo da bude za
+**Odgovor ne retrain-uje readiness sub-scores.** Četvrti deo je zatvorio Fazu 1 na naive baselines, jer linear i tree models nisu prošli unapred objavljeni floor. Dodati feature „user said meh today“ u modele tačno je potez koji bi _podigao_ AUC, ali bi taj lift bio artefact. Tap korisnika jako korelira sa inputs koje model već vidi: „Meh“ korelira sa snom prethodne noći, a model već čita san. To bi bilo predviđanje samog sebe.
 
-Tri namerne uloge, nijedna od kojih ne liči na "kalibraciju". Svaka je hipoteza da će narednih nekoliko nedelja rada ili podržati ili tiho opovrgnuti. Pišem ih ovde kao *dizajnersku nameru*, a ne kao rezultate:
+**Odgovor ne menja izračunate brojeve na dashboard-u.** Readiness ostaje onakav kakvim ga je server izračunao. Check-in se pojavljuje kao odvojena potvrdna linija na dashboard-u: „Vaš jutarnji odgovor: Meh“. Pored brojeva, ali nikada unutar njih.
 
-**Ograničavanje jutarnjeg izveštaja.** Ovo je primarna hipotetička svrha. Jutarnji izveštaj se ne aktivira dok korisnik ne pritisne dugme ili dok kap ne prođe. Ulog je da ova jedina pravila obavi većinu posla u izgradnji navike: korisnik otvara Telegram ujutru, prvo vidi pitanje, pritisne, zatim vidi svoje brojeve. Čin odgovaranja postaje ulazna tačka. Brojevi stižu *nakon* male subjektivne obaveze, a ne pre toga. To invertsuje uobičajeni odnos "uređaj ti kaže kako se osećaš." Da li ta inverzija zaista usidruje naviku kod mene, ili sam samo naučio da svakog jutra automatski pritisnem "OK", ostaje otvoreno pitanje na koje je namenjena proizvodna serija da odgovori.
+Svaki od ovih non-uses je konkretan komad koda koji _ne postoji_. Red u `subjective_checkins` čita se na tačno dva mesta u codebase-u: morning-report scheduler, da gate-uje slanje, i dashboard renderer, da prikaže jednolinijsku potvrdu. Nigde drugde.
 
-**Senzor pokrivenosti na kontrolnoj tabli.** Hero blok na `/` prikazuje linijski "Vaš jutarnji odgovor: …" kada postoji odgovor. Kada dan istekne a odgovor ne postoji, kontrolna tabla ne prikazuje ništa. Nije CTA "Tapnite da zabeležite!", već jednostavno odsustvo. Odsustvo je signal: redovi dana sa `expired` statusom pored dana sa `answered` statusom predstavljaju mapu pokrivenosti same navike, odvojenu od mapa pokrivenosti za san i HRV.
+## Čemu odgovor uopšte služi
 
-**Budući pregled narativa.** Deo 4 je označio skok strogosti događaja u 2022. kao "moguće klaster bolesti vredan ručne recenzije pre nego što se unese u obučene modele." Ta fraza je bila zamena za "nemam ništa za upoređenje." Sa logom za proveru koji se akumulira, za dve godine ću moći da pogledam bilo koji anomalni klaster i pitam: da li su ti dani označeni kao "bolestan"? Da li je pre njih postojao trajni "meh" period? To nije trening podaci. Nije na čemu model da trenira, ni formula da kalibriše. To je vrsta dokaza koja mi omogućava da odlučim da li je anomalni klaster bio fiziološki ili instrumentacioni, sa bar jednim nezavisnim kanalom koji nije video izlaz formule.
+Tri nameravane uloge, nijedna ne liči na „kalibraciju“. Svaka je hipoteza koju će naredne nedelje production run-a ili potvrditi ili tiho opovrgnuti. Pišem ih ovde kao _design intent_, ne kao outcomes:
 
-Treća tačka je razlog zašto `late_answered` postoji kao poseban status. Pritisak koji stigne sat vremena nakon kap nije deo primarnog skupa za validaciju. Previše dana je prošlo, odgovor više nije "pre jutarnjeg izveštaja"; već "u retrospektivi, nakon što sam video brojeve". Mešanje u `answered` bi dozvolilo da kašnjenje u odgovoru tiho kontaminira kasnije analize kohorti. Zato oba statusa postoje, kontrolna tabla može prikazati bilo koji ("Vaš jutarnji odgovor: …" / "Zabeleženo kasno: …"), a analitička upitivanja mogu odabrati koji skup žele.
+**Gating jutarnjeg izveštaja.** Ovo je glavna hipotetička svrha. Jutarnji izveštaj se ne šalje dok korisnik ne pritisne dugme ili dok morning cap ne prođe. Ulog je da jedno to pravilo obavi većinu posla u formiranju navike: korisnik ujutru otvara Telegram, prvo vidi pitanje, tapne, zatim vidi svoje brojeve. Čin odgovora postaje ulazna tačka. Brojevi stižu _posle_ malog subjektivnog commitment-a, ne pre njega. To izvrće uobičajenu vezu „uređaj ti govori kako se osećaš“. Da li će takva inverzija učvrstiti naviku ili ću samo naučiti da svako jutro na autopilotu tapnem „OK“ — otvoreno je pitanje zbog kog production run i postoji.
 
-## Državni stroj
+**Coverage signal na dashboard-u.** Hero block na `/` prikazuje liniju „Vaš jutarnji odgovor: …“ kada odgovor postoji. Ako dan istekne bez odgovora, dashboard ne prikazuje ništa. Ne CTA „tapni da zabeležiš!“, samo odsustvo. Odsustvo je signal: niz dana sa statusom `expired` pored dana `answered` postaje coverage map same navike, odvojeno od coverage maps za sleep i HRV.
 
-Četiri stanja, sa eksplicitnim prelazima kodiranim u čistom Go pomoćnom programu koji postoji prvenstveno da bi politika bila auditabilna na jednom mestu:
+**Budući narrative review.** Četvrti deo je označio spike strict-event-rate u 2022 — 5.7% naspram 1–2% drugih godina — kao „možda illness cluster koji treba ručno pregledati pre treniranja modela“. Ta fraza je bila placeholder za „nemam s čime da ga cross-reference-ujem“. Kada se check-in log nakupi, za nekoliko godina moći ću da se vratim bilo kom anomaly cluster-u i pitam: da li su ti dani bili tagged `sick`? Da li je pre njih postojao stabilan `meh` run? To nije training data. Nijedan model se na tome ne trenira, nijedna formula se po tome ne calibrate-uje. To je evidence koji pomaže da se odluči da li je anomaly cluster bio fiziologija ili instrumentation, i to kroz nezavisan kanal koji nije video output formule.
 
-```go
+Treća tačka je razlog zašto `late_answered` postoji kao poseban state. Tap koji stigne sat vremena posle cap-a nije deo primary validation pool-a. Prevelik deo dana se već odigrao; odgovor više nije „pre jutarnjeg izveštaja“, nego „naknadno, nakon što sam video brojeve“. Pomešati ga sa `answered` znači pustiti answer-latency drift da tiho zaprlja budući cohort analysis. Zato postoje oba buckets, dashboard može da prikaže obe varijante — „Vaš jutarnji odgovor: …“ / „Zabeleženo kasno: …“ — a analitički upiti sami biraju odgovarajući pool.
+
+## State machine
+
+Četiri stanja, sa jasnim prelazima u pure Go helper-u, koji postoji pre svega da bi policy bila auditable na jednom mestu:
+
+```
 nextCheckinStatus(current, action, expiresAt, now)
 
 // actions:
@@ -81,15 +87,20 @@ nextCheckinStatus(current, action, expiresAt, now)
 //   "expire" : scheduler decided the cap has passed
 ```
 
-- `prompted` → `answered` kada korisnik tapne pre `expires_at`
-- `prompted` → `expired` kada scheduler pokrene `ExpireCheckin` nakon `expires_at`
-- `prompted` → `late_answered` kada tap stigne nakon `expires_at`
-- `expired` → `late_answered` kada tap na kraju stigne
-- `answered` → `answered` na ponovni tap (idempotent[^idempotent], zatvoreni skup štiti od duplog brojanja)
+- `prompted` → `answered`, kada korisnik tapne pre `expires_at`
 
-{{< details summary="Prikaži `nextCheckinStatus` u celosti (Go, 22 reda)" >}}
+- `prompted` → `expired`, kada scheduler pokrene `ExpireCheckin` posle `expires_at`
 
-```go
+- `prompted` → `late_answered`, kada tap stigne posle `expires_at`
+
+- `expired` → `late_answered`, kada tap ipak stigne
+
+- `answered` → `answered` pri ponovnom tap-u — idempotent[^idempotent], closed set štiti od double-counting-a
+
+
+{{< details summary="Prikaži `nextCheckinStatus` u celosti (Go, 22 linije)" >}}
+
+```
 // nextCheckinStatus computes the target status for a row given its
 // current state, the action applied, the row's expires_at, and the
 // current wall clock. Pure function, exercised by tests without a
@@ -118,88 +129,100 @@ func nextCheckinStatus(current, action string, expiresAt, now time.Time) (string
 }
 ```
 
-Dvanaestred. Celokupni državni stroj funkcije prijave. Svaki grana je jedan test slučaj u tabelom vođenom testu.
+Dvadeset dve linije. Cela state machine check-in funkcije. Svaka grana je jedan test case u table-driven test-u.
 
 {{< /details >}}
 
-`nextCheckinStatus` je kanonski dokument politike. To je čista funkcija (bez baze podataka, bez sata, bez Telegrama) i tabela vođeni test koji pokreće svaku tranziciju radi u milisekundama. Baza podataka `ExpireCheckin` i `SaveCheckinAnswer` ponovo kodiraju ista pravila u SQL-u sa `FOR UPDATE`[^for-update] zaključavanjem redova i uslovnim UPDATE-ovima, jer politika mora biti sprovedena atomskim kada se desi trka između isteka schedulera i korisničkog tap-a u istoj milisekundi.
+`nextCheckinStatus` je kanonski policy document. To je pure function: bez DB, bez clock, bez Telegrama. Table-driven test koji pokriva sve transitions izvršava se za milisekunde. DB strane `ExpireCheckin` i `SaveCheckinAnswer` ponavljaju ista pravila u SQL-u kroz `FOR UPDATE`[^for-update] row locks i conditional UPDATE, jer policy mora da se primeni atomically kada se scheduler-expire i user-tap race-uju u istoj milisekundi.
 
-Ta trka je vrsta stvari koje ne uhvatite u prvom PR-u. PR #121 je prošao otprilike šest rundi pregleda i ispravki pre nego što je usvojen. Redom: jaz u funkciji zastavice (kontrola ulaza je aktivirala kapiju ujutru čak i kada nije bilo konfigurisanog webhook tajne, pa bi korisnici bez podešavanja prijave čekali neograničeno na tap koji nikada ne bi stigao); trka u prvoj verziji `ExpireCheckin` između čitanja zatim ažuriranja sa dve izjave i dolaznog tap-a (složeno u jedan uslovni UPDATE u `7a50aa1`); zaboravljeni prikaz napomene za istekli dan u jutarnjem izveštaju (ključ i18n je dodat, ali nikada nije povezan sa putanjom kapije, `983125f`); zastareli slučaj povratnog poziva gde tap na jučerašnjem podsticaju može izmeniti jučerašnji red odgovora (odbijen pre čuvanja u `4e45212`); momenat neusklađenosti tajni gde je scheduler kapija pročitala izvor drugačiji od putanje registracije (`60e4a34`); i na kraju, delimični POST slučaj u endpoint-u administratorskih podešavanja koji bi mogao slučajno `deleteWebhook` za instalacije zasnovane na okruženju.
+Takav race se ne hvata u prvom PR-u. PR #121 prošao je kroz otprilike šest rounds review-and-fix pre stabilizacije. Redom: feature-flag gap — check-in gate se aktivirao u morning scheduler-u čak i kada webhook secret nije bio podešen, pa su korisnici bez check-in setup-a mogli čekati tap koji nikada neće stići; race u prvoj verziji `ExpireCheckin` između read-then-update iz dva statement-a i dolaznog tap-a, sveden na jedan conditional UPDATE u `7a50aa1`; zaboravljeni render expired-day note u morning report-u — i18n key je dodat, ali nije provučen u cap-path, `983125f`; stale-callback case, gde tap na jučerašnji prompt može da promeni jučerašnju answer row, odbijen pre save-a u `4e45212`; lazy-init secrets mismatch, kada je scheduler gate čitao drugi izvor od registration path-a (`60e4a34`); i na kraju partial-POST case u admin settings endpoint-u koji je mogao slučajno da `deleteWebhook` za env-backed installs.
 
-Šest rundi, na funkciji koja izgleda mala u shemi. Svaka runda je bila druga *vrsta* baga. Trka je bila o konkurentnosti, zastavica o integraciji pri pokretanju, napomena o isteku je ugovorna kopija proizvoda koja je lako promašiti jer živi u putanji kapije koja nije srećni put, povratni poziv o idempotentnosti, neusklađenost tajni o redosledu lazy-init, a delimični POST o API interfejsu. Ni jedan od njih nije uhvaćen jedinicnim testovima komponenti u izolaciji. Pojavili su se u pregledu koda na integraciji između komponenti.
+Šest rounds na funkciji koja u schema izgleda mala. Svaki round bio je bug drugog _tipa_. Race — concurrency, feature flag — boot-time integration, expired-note — product-copy contract u cap-path koji je lako promašiti jer nije happy path; stale callback — idempotency semantics, secrets mismatch — lazy-init order, partial POST — API surface. Nijedan nisu uhvatili unit tests izolovanih komponenti. Isplivali su na code review integracije između komponenti.
 
-## Bezbednosna strana webhook-a
+## Bezbednost webhook-a
 
-Provera prijema je prva funkcija u ovom projektu koja prihvata dolazni HTTP od treće strane usluge (Telegram). Sve ostalo je odlazno: server vuče iz HealthKit-via-iOS-aplikacije, šalje Telegram poruke, upituje Gemini. Dolazni webhook-ovi imaju drugačiji model pretnji.
+Check-in je prva funkcija projekta koja prima inbound HTTP od third-party service-a (Telegram). Sve ostalo je outbound: server dobija podatke iz HealthKit-a preko iOS app, šalje Telegram messages, pita Gemini. Inbound webhooks imaju drugu threat model.
 
-Četiri sloja validacije na povratnom pozivu:
+Četiri sloja validation callback-a:
 
-1. **Tajna putanje.** URL webhook-a je `/api/telegram/webhook/<secret>`, gde je `<secret>` vrednost po-tenant-u koja se rotira nezavisno od tokena bota. Iscureli Telegram bot token ne daje napadaču pristup putanji webhook-a.
-2. **Tajna zaglavlja.** `X-Telegram-Bot-Api-Secret-Token` se postavlja prilikom registracije webhook-a i validira pri svakom dolaznom zahtevu. Ovo je Telegram-ov sopstveni mehanizam protiv spoofinga.
-3. **Pretraga `chat_id`.** Čak i važeći Telegram potpisani povratni poziv za pogrešan chat je odbijen. Handler prolazi kroz multi-tenant pool map tražeći tenant-a čija je konfiguracija `TELEGRAM_CHAT_ID` usklađena sa chat-om u povratnom pozivu. Nema podudaranja → odbijanje.
-4. **Samo HTTPS pri pokretanju.** Server odbija da se pokrene ako URL webhook-a nije HTTPS. Telegram zahteva HTTPS za isporuku webhook-a u svakom slučaju, ali pogrešno konfigurisan deployment koji je pao na HTTP bi tiho izgubio svaki povratni poziv. Startni zaštitnik ističe problem pre nego što se prvi jutarnji podsetnik pokrene.
+1. **Path secret.** Webhook URL je `/api/telegram/webhook/<secret>`, gde je `<secret>` per-tenant vrednost koja se rotira nezavisno od bot token-a. Curenje Telegram bot token-a ne daje attacker-u webhook path.
 
-Kombinacija (1) i (3) je ona koja nosi teret. Tajna putanje zaustavlja opšteg napadača koji je iskopirao obrazac URL-a webhook-a. Pretraga `chat_id` zaustavlja napadača koji nekako zna putanju, ali ne zna koji tenant-ov `chat_id` odgovara kojoj putanji, i sprečava napadača koji kontroliše *bilo koji* Telegram nalog da se predstavlja kao bilo koji tenant na validnoj putanji.
+2. **Header secret.** `X-Telegram-Bot-Api-Secret-Token` se postavlja pri registraciji webhook-a i validira na svakom incoming request-u. To je Telegram-ov anti-spoofing mehanizam.
 
-Automatska registracija pri promeni tokena (PR #122) rešava operativni slučaj kada se token bota rotira. Server detektuje promenu, poziva Telegram-ov `setWebhook` sa novom tajnom, i ažurira registar. Neuspešna registracija se pojavljuje u administracionom UI kao obeležje u boji ("Webhook · failed · …") tako da tiha rotacija ne prekida tiho prijem.
+3. `chat_id` lookup. Čak i validan Telegram-signed callback za pogrešan chat se odbija. Handler prolazi kroz multi-tenant pool map i traži tenant čiji configured `TELEGRAM_CHAT_ID` odgovara chat-u iz callback-a. Nema match → reject.
 
-## Telegram-prvo, po dizajnu sa prostorom za kontrolnu tablu
+4. **HTTPS-only na startu.** Server odbija da se pokrene ako webhook URL nije HTTPS. Telegram ionako zahteva HTTPS za webhook delivery, ali misconfigured deployment koji bi pao na HTTP tiho bi izgubio svaki callback. Startup guard pokazuje problem pre prvog morning prompt-a.
 
-Pre bilo kakvog koda, dokument za brainstorm je uporedio tri ulazne tačke:
 
-- **A. Telegram-prvo.** Jedan tap na mestu gde već stiže jutarnji izveštaj. Navika se formira na postojećoj površini obaveštenja.
-- **B. Kontrolna tabla-prvo.** Nativni widget na hero-ju kontrolne table. Zahteva svakodnevno otvaranje kontrolne table, što ja ne radim pouzdano.
-- **C. Hibridni MVP.** Oba, sa zajedničkim backend-om i jednim redom po (najmodavcu, datumu). Najbolji dugoročni oblik, najveći prvi PR.
+Kombinacija (1) i (3) je load-bearing. Path secret zaustavlja opšteg attacker-a koji pogodi URL pattern webhook-a. `chat_id` lookup zaustavlja attacker-a koji nekako zna path, ali ne zna koji tenant `chat_id` odgovara kom path-u, i ne dozvoljava attacker-u sa bilo kojim Telegram account-om da se predstavi kao proizvoljan tenant na validnom path-u.
 
-Odluka iz brainstorma je bila "A za prvi komad, dizajniran tako da je C lakši sledeći." Šema to odražava. Primarni ključ na `subjective_checkins` je `(date, source)`, a ne samo `date`. Enum `source` trenutno ima jednu vrednost (`telegram`); budući `dashboard` izvor može koegzistirati na istom datumu bez prepisivanja Telegram odgovora. Čista pomoć za tranziciju je izvor-agnostička. Handler webhook-a ne pretpostavlja da je Telegram jedini proizvođač.
+Auto-registration pri promeni token-a — PR #122 — rešava operativni slučaj kada bot token rotates. Server vidi promenu, poziva Telegram `setWebhook` sa novim secret i ažurira registry. Neuspešna registration pojavljuje se u admin UI kao obojeni badge: „Webhook · failed · …“, da tiha rotation ne slomi check-in neprimetno.
 
-Razlog zašto hibrid nije u prvom PR-u je princip iz Dele 7: stvar je dozvoljeno da postoji čim može postojati korisno sama. Telegram put je koristan sam za sebe (navika, kapija, zapisnik, narativ). Put kontrolne table bi bio dodatak, a ne obaveza. Slanje oba u PR #1 značilo bi da se površina kontrolne table napiše pre nego što sloj skladišta ima bilo kakvu proizvodnu upotrebu da bi se osporila njegova pretpostavka.
+## Telegram-first, ali sa mestom za dashboard
 
-## Putanja istekao-obilježene
+Pre bilo kakvog koda, brainstorm doc je uporedio tri entry points:
 
-Kada kap prođe bez odgovora, jutarnje izveštavanje ipak šalje. Korisnik i dalje ima pravo na svoje brojeve. Ali, izveštaj nosi jednostavnu napomenu, lokalizovanu prema `report_lang` korisnika:
+- **A. Telegram-first.** Jedan tap tamo gde već stiže morning report. Navika se formira u postojećoj notification surface.
 
-> Danas nema jutarnjeg prijavljivanja. Dodirnite "Kako se osećaš?" u jučerašnjem podsticaju da biste zabeležili retrospektivno.
+- **B. Dashboard-first.** Nativni widget u dashboard hero. Traži daily dashboard opens, a ja to ne radim pouzdano.
 
-Napomena postoji iz dva razloga. Prvo, tišina ne bi trebalo da bude nevidljiva. Signal pokrivenosti na kontrolnoj tabli mora odražavati da danas nije kalibrisan za subjektivni kanal. Drugo, tišina ne bi trebalo da bude kazna: izveštaj i dalje stiže, brojevi su i dalje čitljivi, dan korisnika nije uzet kao taoca za dodir.
+- **C. Hybrid MVP.** Obe varijante, zajednički backend i jedna row na `(tenant, date)`. Najbolji dugoročni shape, najveći prvi PR.
 
-Ova odluka je istog oblika kao i kapije kvaliteta podataka u Delovima 5 i 6. Kada nedostaju podaci senzora, banka se ne prikazuje; kada je pokrivenost stresa nedovoljna, drain se vraća na v2.0; kada je prijavljivanje istekao, izveštaj šalje sa napomenom. Svaki slučaj ima svoj UI u degradiranom režimu koji iskreno priznaje jaz umesto da fabricira rezervnu opciju.
 
-`render checkin_expired_note in morning report cap-path` je commit koji je ovo implementirao (`983125f`). Takođe je to commit koji me je naterao da zastanem i potvrdim sam sa sobom da tekst napomene nije urednički. Nije "Propustio si to!", nije "Seti se da se prijaviš sutra", već samo suštinska činjenica da danas nije kalibrisan i link nazad na podsticaj. Poenta je signal pokrivenosti, a ne podsticaj.
+Verdict iz brainstorm-a: „A za prvi slice, ali dizajnirati tako da C bude lak sledeći korak“. Schema to odražava. Primary key u `subjective_checkins` je `(date, source)`, a ne samo `date`. Enum `source` trenutno ima jednu vrednost — `telegram`; budući `dashboard` source moći će da živi na isti datum bez prepisivanja Telegram answer-a. Pure transition helper je source-agnostic. Webhook handler ne pretpostavlja da je Telegram jedini producer.
 
-## Šta je dozvoljeno da se pita, šta nije
+Razlog zašto hybrid nije ušao u prvi PR je princip iz 7. dela: stvar ima pravo da se pojavi čim može biti korisna sama po sebi. Telegram path je sam po sebi koristan: habit, gate, log, narrative. Dashboard path bi bio additive, ne required. Raditi oba u PR #1 značilo bi pisati dashboard surface pre nego što storage layer dobije production use i bude u stanju da se posvađa sa svojim assumptions.
 
-Jednostavan okvir koji je proizašao iz izgradnje ovoga: sistem je dozvoljeno da **pita** korisnika kako se oseća. Sistem nije dozvoljeno da **prikaže da je to pitanje promenilo bilo koji od njegovih drugih brojeva.** To su različite radnje sa različitim metodološkim posledicama.
+## Expired-note putanja
 
-Pitanje je UX površina. Ono osnažuje jutarnju naviku, proizvodi signal pokrivenosti, generiše trag revizije za budući pregled narativa. Pitanje je takođe oblik potvrde da korisnik ima percepcije koje senzori ne mogu u potpunosti da uhvate, da na danima kada formule kažu "spremnost 73, dobro si" korisnik i dalje može legitimno da tapne na "Bolestan".
+Kada cap prođe bez odgovora, morning report se ipak šalje. Korisnik i dalje ima pravo na svoje numbers. Ali report nosi jednolinijsku note, lokalizovanu po tenant `report_lang`:
 
-Prikazivanje-da-li-je-pitanje-izmenilo-šta-šta je kalibracija. Kalibracija u odnosu na samoprijavu je zatvoreni petlja, deo 6, koji je proveo 2000 reči objašnjavajući kako izbegnuti. Sistem može da pita bez promene. Red za prijavu sedi pored brojeva dana u bazi podataka, nikada unutar njihove računarske obrade.
+> Danas nema jutarnjeg check-in-a. Tapnite „Kako se osećate?“ u jučerašnjem prompt-u da retroaktivno zabeležite odgovor.
 
-Iskušenje da se premoste te ("korisnik je rekao 'Bolestan', smanjimo današnju spremnost sa 73 na 50") je najveći skriveni poluga u ličnom sistemu zdravlja. Neću je povući. Brojevi koje prikazujem moraju biti brojevi koje su formule proizvele. Korisnikov tap je sopstveni nezavisni zapis. Ako se ne slažu, ta neslaganja su interesantni signali, i želim da ih ostavim vidljivim, a ne da ih prikrivam.
+Note postoji iz dva razloga. Prvo, silence ne sme da bude invisible. Dashboard coverage signal treba da pokaže da danas subjective channel nije kalibrisan. Drugo, silence ne sme da bude punishment: report ipak stiže, numbers su čitljivi, korisnikov dan nije talac jednog tap-a.
 
-## Šta još uvek nije dokazano
+Ovo rešenje ima isti oblik kao data-quality gates u 5. i 6. delu. Kada sensor data missing, bank se ne renderuje; kada stress coverage nije dovoljan, drain se vraća na v2.0; kada check-in expired, report se šalje sa note. Svaki slučaj ima svoj degraded-mode UI koji pošteno priznaje gap umesto da fabricira placeholder.
 
-Sve u ovom delu je dizajn i kod. Ništa od toga nije presuda.
+`render checkin_expired_note in morning report cap-path` je commit koji je to dodao (`983125f`). On me je naterao i da proverim da note text nije editorial. Ne „propustili ste!“, ne „ne zaboravite check in sutra“, nego gola činjenica: danas subjective channel nije kalibrisan, i postoji link nazad ka prompt-u. Poenta je coverage signal, ne nudge.
 
-Check-in je poslat dovoljno nedavno da nemam iskreno mišljenje o tome da li zaslužuje svoje mesto. Pet stvari su otvorene, i svaka je razlog zašto ovaj deo zapisnika o izgradnji nije zatvoren:
+## Šta sme da se pita, a šta ne sme
 
-1. **Da li gating zaista osigurava naviku, ili ja autopilotiram kroz nju?** Jutro kada tapkam "OK" a da ne čitam pitanje nije ništa drugačije od jutra bez check-in-a uopšte, osim što sada postoji red u `subjective_checkins` koji tvrdi da je bio. Signal se tiho degradira. Nemam instrumentovan način da razlikujem refleksivne tapove od razmišljanih još uvek, i verovatno neću imati. Korisnik je jedini senzor za tu razliku.
-2. **Da li iskreno tapkam na dane koji su važni?** Dugme Sick je ono sa najviše posledica (potpis bolesti, AI preporuke pivotiraju). Takođe je i dugme koje je najmanje verovatno da ću pritisnuti na marginalni dan kada nisam siguran. Ako ga nedovoljno koristim, signal pokrivenosti je gori od ničega. To implicira "nije bolestan" kada je istina "neodređeno".
-3. **Da li drži dizajn sa četiri kategorije?** Plausibilno je da ću u praksi koristiti samo dva od četiri dugmeta, u kom slučaju je diskretna skala uglavnom dekorativna. Još gore, plausibilno je da "OK" pojede "Meh" jer tapkanje "Meh" deluje samosažaljivo na normalno-nizak dan. Asimetrija za koju sam dizajnirao može se srušiti na pogrešnu stranu.
-4. **Da li je pool sa kasno odgovorima zaista koristan?** Dodao sam stanje `late_answered` jer mešanje post-hoc tapova u validacioni pool je bilo očigledno pogrešno. Da li pool sa kasno odgovorima ima *svoju* analitičku svrhu, ili je samo malo ljubaznija verzija "izgubljeno", biće potrebno meseci akumulacije da se utvrdi.
-5. **Da li je tvrdnja o narativnom pregledu stvarna?** "Za dve godine ću moći da se osvrnem na klastere anomalija i pitam da li su se poklapali sa 'bolesnim' tapovima" pretpostavlja da će tapovi biti čist zapis. Ako su odgovori na (1)-(3) loši, zapis je kompromitovan i argument za buduću arheologiju pada u vodu.
+Jednostavan okvir koji se pojavio tokom sklapanja: sistem sme da **pita** korisnika kako se oseća. Sistem ne sme da **prikaže da je to pitanje promenilo bilo koje druge brojeve**. To su različite radnje sa različitim metodološkim posledicama.
 
-Iskrena odluka je da nastaviš sa posmatranjem još jedan kvartal, a zatim postavi ista pitanja sa podacima umesto pretpostavki. Šema i četiri stanja su namerno postavljeni tako da se odgovori mogu proveriti bez daljih izmena koda. `status`, `answer`, `prompted_at` i `answered_at` nose dovoljno informacija za računanje latencije odgovora, distribucije po dugmetu i pokrivenosti tokom vremena.
+Pitanje je UX surface. Učvršćuje morning habit, stvara coverage signal, generiše audit trail za budući narrative review. Pitanje takođe priznaje da korisnik ima perceptions koje sensors ne mogu potpuno da uhvate: u danima kada formulas kažu „readiness 73, u redu si“, korisnik i dalje legitimno može da tapne „Sick“.
 
-Ako podaci kažu "check-in je uglavnom šum", pravi potez je da ga ukloniš, a ne da pregovaraš o metodologiji dok ne postane koristan. Odbijanje Parta 6 da prilagodi β na slab signal važi i ovde: funkcija mora da pređe svoju sopstvenu granicu pre nego što zasluži da ostane u sistemu. Privatno imam zadatak da ovo ponovo razmotrim na jesen.
+Prikazati da je pitanje nešto promenilo — to je calibration. Calibration po self-report-u je zatvorena petlja koju je 6. deo dve hiljade reči objašnjavao kako izbeći. Sistem može da pita bez promene. Check-in row stoji pored dnevnih numbers u bazi, ali nikada unutar njihovog computation-a.
+
+Iskušenje da se te stvari spoje — „korisnik je rekao Sick, hajde da spustimo današnji readiness sa 73 na 50“ — najveći je skriveni lever u personal health system. Neću ga povući. Brojevi koje prikazujem moraju biti brojevi koje su proizvele formulas. Tap korisnika je odvojena nezavisna evidencija. Ako se ne slažu, to je interesantan signal, i želim da ostane vidljiv, a ne zamazan.
+
+## Šta još nije dokazalo korist
+
+Sve u ovom delu je design i code. Ništa nije verdict.
+
+Check-in je pokrenut dovoljno skoro da nemam pošten production read o tome da li zaslužuje mesto u sistemu. Pet pitanja ostaje otvoreno, i svako je razlog zašto ovaj deo build log-a nije zatvoren:
+
+1. **Da li gating zaista učvršćuje naviku, ili prolazim kroz njega na autopilotu?** Jutro kada tapnem „OK“ bez čitanja pitanja ne razlikuje se od jutra bez check-in-a — osim što sada postoji row u `subjective_checkins` koji tvrdi da je check-in postojao. Signal tiho degradira. Nemam instrumentiran način da razlikujem reflexive taps od considered ones, i verovatno ga neću imati. Korisnik je jedini sensor za tu razliku.
+
+2. **Da li iskreno tapnem u danima kada je važno?** Dugme Sick ima najveće downstream consequences: illness signature, AI recommendation pivots. I baš to je dugme koje ću ređe pritisnuti u graničnom danu kada nisam siguran. Ako ga nedovoljno koristim, coverage signal je gori nego ništa. Podrazumeva „not sick“ kada je istina bila „uncertain“.
+
+3. **Da li four-category design drži vodu?** Moguće je da ću u praksi koristiti samo dva od četiri dugmeta, i discrete scale će uglavnom biti dekorativan. Još gore, OK može da pojede Meh, jer tapnuti Meh na običan low day psihološki može delovati kao samosažaljenje. Asimetrija koju sam dizajnirao može da se uruši u pogrešnom smeru.
+
+4. **Da li je late-answered pool koristan sam po sebi?** Dodao sam `late_answered` jer je mešanje post-hoc taps u validation pool očigledno pogrešno. Da li late pool ima sopstvenu analitičku vrednost ili je samo malo pristojniji od „izgubljeno“, pokazaće meseci podataka.
+
+5. **Da li je narrative-review argument stvaran?** „Za dve godine mogu da se vratim anomaly clusters i pitam da li koreliraju sa Sick taps“ pretpostavlja da je tap record čist. Ako su odgovori na pitanja 1–3 loši, record će biti polluted, i argument o budućoj arheologiji se raspada.
+
+
+Pošten put je posmatrati kvartal, pa postaviti ista pitanja po podacima, a ne po pretpostavkama. Schema i četiri states namerno su napravljeni tako da se odgovori dobiju bez promena u kodu. `status`, `answer`, `prompted_at` i `answered_at` dovoljni su da se izračunaju response latency, button distribution i coverage over time.
+
+Ako podaci pokažu da je check-in uglavnom šum, ispravno rešenje je ukloniti ga, a ne vrteti methodology dok ne počne da izgleda korisno. Odbijanje iz 6. dela da se tune-uje na slab signal važi i ovde: feature mora da prođe sopstveni threshold pre nego što zasluži pravo da ostane u sistemu. Ostavljam sebi lični podsetnik da se vratim na ovo na jesen.
 
 ## Prava lekcija
 
-Ovo je bila prva funkcija u zapisniku izgradnje gde pitanje arhitekture nije bilo "šta formula treba da računa" već "šta korisnik treba da bude u mogućnosti da kaže". Oba pitanja su stvarna i oba imaju pažljivo odgovore. To su različita pitanja. I za razliku od ostalih u ovoj seriji, odgovor na ovo još uvek se posmatra. Dizajn postoji, kod radi, podaci za proizvodnju tek počinju da se akumuliraju.
+Ovo je prvi trenutak u build log-u kada arhitektonsko pitanje više ne zvuči kao „šta formula treba da računa“, nego kao „šta korisnik treba da ima pravo da kaže“. Oba pitanja su stvarna, oba traže pažljive odgovore. To su različita pitanja. I, za razliku od ostalih delova serije, odgovor na ovo je još pod posmatranjem. Design postoji, code radi, production data tek počinje da se skuplja.
 
-Prvi članak je bio o poverenju u podatke. Drugi je bio o poverenju u kolone. Treći je bio o poverenju u izvor svake kolone. Četvrti je bio o poverenju u cilj. Peti je bio o poverenju u tišinu formule. Šesti je bio o poverenju u presudu. Sedmi je bio o poverenju u granicu između servera i klijenta. Ovaj je o poverenju u *pitanje*. Biti jasan o tome šta sistem sme da pita korisnika, šta je odgovor i zašto, i biti iskren da odgovor na pitanje "da li je pitanje samo vredno postavljanja" još uvek nije stigao.
+Prvi tekst bio je o poverenju u podatke. Drugi — o poverenju u kolone. Treći — o poverenju u izvor svake kolone. Četvrti — o poverenju u target. Peti — o poverenju u ćutanje formule. Šesti — o poverenju u verdict. Sedmi — o poverenju u granicu između servera i klijenta. Ovaj je o poverenju u _pitanje_: jasno razumeti šta sistem sme da pita korisnika, čemu odgovor služi, čemu ne služi, i pošteno priznati da odgovor na pitanje „da li uopšte vredi pitati“ još nije dobijen.
 
-Zapisnik izgradnje se ovde približava trenutku. Pet pod-ocena, banka, zastavice, validacioni rubrik, tanak iOS klijent i jutarnja provera nisu završeni. Oni su sistem koji će proizvoditi više podataka, otkrivati više anomalija i forsirati više redizajna. Provera posebno je na ivici te liste: najnoviji deo, najmanje dokazan, i najverovatnije da bude na probnom roku kada ga ponovo pogledam za nekoliko meseci. Cilj pisanja ove serije nije bio da se odredi odredište. Bio je da se prikaže redosled u kojem je sistem prestao da bude lep grafikon i počeo da bude nešto u šta verujem da mogu da pročitam prvi ujutru, i da budem jasan o tome koje delove verujem jer su ih zaslužili i koje delove još uvek testiram.
+Ovde build log sustiže sadašnjost. Pet readiness sub-scores, bank, flags, validation rubrics, tanak iOS klijent i morning check-in nisu završeni. To je sistem koji će generisati još podataka, nalaziti još anomalies i terati nove redesigns. Posebno check-in: najsvežiji je element, najmanje proverен i najverovatniji kandidat za reviziju za nekoliko meseci. Cilj ove serije nije bio da objavi endpoint. Cilj je bio da pokaže redosled kojim je sistem prestao da bude lep grafikon i postao nešto što sam spreman da čitam prvo ujutru, kao i da jasno kaže kojim delovima verujem jer su to zaslužili, a koji su još na probi.
 
 [^inline-keyboard]: Prilog poruci na Telegramu: mreža tastera koje možete dodirnuti, prikazana direktno ispod sadržaja poruke. Kada korisnik dodirne jedan, Telegram šalje POST zahtev na webhook bota sa podacima koji identifikuju koji taster je pritisnut i na kojoj poruci. Za razliku od "odgovarajuće tastature" (koja zamenjuje tastaturu korisnika); inline tastature ostaju povezane sa određenom porukom.
 [^callback-data]: Neprozirni niz koji Telegram bot pridružuje svakom dugmetu inline tastature. Kada korisnik dodirne dugme, ovaj niz je ono što Telegram šalje nazad na webhook bota. Ograničeno na 64 bajta po dugmetu. Obično kodira "koju radnju i koji kontekst"; ovde je `checkin:<answer>:<date>` dovoljno za identifikaciju koji je dugme pritisnuto i kojem danu pripada prompt.

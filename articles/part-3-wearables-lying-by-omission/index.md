@@ -33,7 +33,7 @@ The problem is not that any of these is wrong. The problem is that the database 
 
 ## The column that was lying
 
-Pre-v2.3, the iOS sleep mapping in `health-sync` was three HealthKit values into one wire name:
+Pre-26, the iOS sleep mapping in `health-sync` was three HealthKit values into one wire name:
 
 ```swift
 case .asleepCore, .asleepUnspecified, .asleep:  return "sleep_core"
