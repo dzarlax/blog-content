@@ -1,6 +1,6 @@
 ---
 title: "How a Sleeping Terminal Cost Me $1,000 Overnight"
-description: "A Claude Code post-mortem on background daemons, prompt caching, and infinite agent loops — and how a strict spending limit failed to save my bill."
+description: "A Claude Code post-mortem on background daemons, prompt caching, and infinite agent loops, and how a strict spending limit failed to save my bill."
 date: 2026-05-08
 lastmod: 2026-05-08
 draft: false
@@ -12,7 +12,7 @@ canonical: "https://dzarlax.substack.com/p/how-a-sleeping-terminal-cost-me-1000"
 
 Picture this: you're working on a project, using Claude Code to refactor a massive monorepo. Evening comes, you close your laptop lid, and in the morning you wake up to a **$1,025** API bill — even though you had strict spending limits set up in your billing dashboard.
 
-That's exactly what happened to me. After a deep dive into the logs, we reconstructed the timeline and found the root cause. Spoiler: the culprits were background daemons, infinite agent loops, and — ironically — the prompt caching mechanism itself.
+That's exactly what happened to me. After digging through the logs, I reconstructed the timeline and found the root cause. Spoiler: the culprits were background daemons, infinite agent loops, and — ironically — the prompt caching mechanism itself.
 
 ## The setup
 

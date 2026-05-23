@@ -38,7 +38,7 @@ Paralelni nalaz iz istog audita odnosio se na EnergyBank v1 — to je tema 5. de
 
 Kada sam prestao da pitam „kako da poboljšam score“ i počeo da pitam „šta je iz ovih podataka uopšte predvidivo“, prostor rešenja se ozbiljno suzio.
 
-Daily AR(1)[^ar1] za candidate targets je nizak: 0.07–0.28, zavisno od metrike. Na 3-day rolling window iste metrike rastu na 0.50–0.58. To nije kozmetičko glađenje. To je tačka na kojoj predvidivost počinje. Ispod približno 0.5 AR(1), većina varijanse je measurement noise, a model uglavnom pamti sensor jitter.
+Daily AR(1)[^ar1] za candidate targets je nizak: 0.07–0.28, zavisno od metrike. Na 3-day rolling window iste metrike rastu na 0.50–0.58. To nije kozmetičko zaglađivanje. To je tačka na kojoj predvidivost počinje. Ispod približno 0.5 AR(1), većina varijanse je measurement noise, a model uglavnom pamti sensor jitter.
 
 Presek dana u kojima su istovremeno dostupni HRV, sleep i walking_hr iznosi **889 dana, 45% kalendara**. To je osnovni training pool. Audit je takođe izvukao anomalije koje su tražile eksplicitnu obradu:
 
@@ -85,7 +85,7 @@ Svaki target zapis sadrži:
 - `data_coverage` JSONB sa per-source coverage koji je uticao na odluku;
 - `source_epoch` — `initial`, `source_2024_gap`, `source_2025_current`, …
 
-`unknown` je legitiman rezultat. Dani sa nedostajućim podacima ne popunjavaju se kroz imputation. Imputation sistematski krivi evaluaciju baš na danima koji su važni: putovanja, bolest, sat skinut sa ruke. Model ocenjen na imputed labels dobija udoban test set koji ne liči na stvarnost.
+`unknown` je legitiman rezultat. Dani sa nedostajućim podacima ne popunjavaju se imputacijom. Imputation sistematski krivi evaluaciju baš na danima koji su važni: putovanja, bolest, sat skinut sa ruke. Model ocenjen na imputed labels dobija udoban test set koji ne liči na stvarnost.
 
 Posle punog prolaza kroz istoriju brojevi izgledaju ovako:
 
@@ -111,7 +111,7 @@ Kriterijum uspeha definisan je pre pokretanja bilo kog modela:
 - **Continuous targets.** MAE[^mae] modela na osnovnom chronological 70/30 test-u[^chronological-split] mora da pobedi **lower CI bound** najboljeg naive baseline-a, uz 1000-iteration block bootstrap[^block-bootstrap] na 14-dnevnim blokovima — tako se čuva autocorrelation. Samo pobediti point estimate nije dovoljno. To je statistički šum.
 - **Classifier targets.** **Lower CI** modela za precision@recall=0.5[^precision-at-recall] mora da bude veći od **upper CI** floor precision@recall=0.5. Intervali ne smeju da se preklapaju. Za sparse labels koristi se stratified bootstrap[^stratified-bootstrap]: positives i negatives se resampluju odvojeno, da bi se sačuvali class counts.
 
-Jedna suptilnost nije bila odmah vidljiva. `persistence_yesterday` je pokazao izuzetno dobre rezultate na svim classifier labels: precision 0.785–0.947, AUC 0.829–0.979. To izgleda kao jak floor. Ali nije floor. Labels su forward-window: `event_t1_t3` za datum `t` pokriva `t+1..t+3`, a za datum `t+1` pokriva `t+2..t+4`. Dva od tri dana su zajednička između susednih labels. Persistence koristi overlap label windows, a ne predviđa unseen physiology. `chronic_label` gleda 14 dana unapred; susedni labels dele 13 od 14 dana, pa se persistence trivijalno prenosi.
+Jedna suptilnost nije bila odmah vidljiva. `persistence_yesterday` je pokazao izuzetno dobre rezultate na svim classifier labels: precision 0.785–0.947, AUC 0.829–0.979. To izgleda kao jak floor. Ali nije floor. Labels su forward-window: `event_t1_t3` za datum `t` pokriva `t+1..t+3`, a za datum `t+1` pokriva `t+2..t+4`. Dva od tri dana su zajednička između susednih labels. Persistence koristi preklapanje label prozora, a ne predviđa unseen physiology. `chronic_label` gleda 14 dana unapred; susedni labels dele 13 od 14 dana, pa se persistence trivijalno prenosi.
 
 Pošten classifier floor je `event_base_rate`. Persistence ostaje u izveštaju zbog transparentnosti, ali se ne koristi kao decision metric.
 

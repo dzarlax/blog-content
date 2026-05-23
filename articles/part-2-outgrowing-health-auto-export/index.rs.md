@@ -61,7 +61,7 @@ POST /health  (one request)
 Iz specifikacije su izašla i zadržala se tri dizajnerska pravila:
 
 1. **Jedan zahtev po ciklusu sinhronizacije.** Bez zahteva po pojedinačnim metrikama, bez razdvajanja na vitals i hourly values. Klijent pakuje sve promenjene metrike u jedan `POST /health`. Server već ume da primi mešovite payload-e.
-2. `HKQueryAnchor` po metrici. Svaka sinhronizacija preuzima samo sample-ove nastale posle poslednje uspešne isporuke. Anchors se čuvaju u SwiftData[^swiftdata], sa ključem po imenu metrike.
+2. `HKQueryAnchor` po metrici. Svaka sinhronizacija preuzima samo sample-ove nastale posle poslednje uspešne isporuke. Sidra se čuvaju u SwiftData[^swiftdata], sa ključem po imenu metrike.
 3. **Filtriranje izvora na klijentu pre slanja.** Ako za određeni datum postoje podaci sa Apple Watch-a, klijent preskače ponoćne RingConn sažetke za taj dan. Server i dalje radi sopstvenu cross-validation, ali klijent uklanja očigledan šum upstream, da bi server logovi ostali čitljivi.
 
 Serverska strana ostala je izvor istine. U nativnoj aplikaciji nema scoring-a, agregacije, deduplikacije sna ni prioriteta izvora. Sve to živi iza endpoint-a `/api/health-briefing`, `/api/metrics/data`, `/api/readiness-history`. Klijent se bavi samo ingestion-om i crtanjem grafikona. Kada se dodaju nove metrike ili tekstovi, update aplikacije nije potreban.

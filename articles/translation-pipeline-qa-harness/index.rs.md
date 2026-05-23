@@ -151,7 +151,7 @@ Sažetak je bio nezgrapan, ali informativan:
 
 Važna stavka nije trošak, iako je bio dovoljno nizak da prestane da bude glavni problem. Važno je to što su neuspešni zadaci obično padali **posle** prevođenja chunkova, na lokalnom quality gate-u.
 
-Većina ruskih zadataka je prošla. Srpski zadaci su se iznova zaustavljali na `Serbian Latin output contains Cyrillic outside code blocks`. Jedan ruski zadatak je pao zbog nedostajućeg placeholdera za fusnotu. To nisu bili razlozi da odustanem od hosted modela. To su bili razlozi da poboljšam obvezivanje oko njega.
+Većina ruskih zadataka je prošla. Srpski zadaci su se iznova zaustavljali na `Serbian Latin output contains Cyrillic outside code blocks`. Jedan ruski zadatak je pao zbog nedostajućeg placeholdera za fusnotu. To nisu bili razlozi da odustanem od hosted modela. To su bili razlozi da poboljšam sistem provera oko njega.
 
 Sledeća pokretanja dodala su strože retry promptove, normalizaciju srpskog, ponovne pokušaje za konkretne placeholdere, precheck artefakte u `_meta/translation-precheck` i debug izlaz koji nije zatrpavao direktorijume članaka.
 
@@ -201,9 +201,9 @@ English canonical article
 
 Aplikaciji je dozvoljeno da bude urednik proze. Repozitorijum je odgovoran za to da se ta izmena može bezbedno zalepiti nazad.
 
-## Konačni alat je obvezivanje
+## Konačni alat je sistem provera
 
-Trenutni `blog-translator` nije magični prevodilac. To je obvezivanje sa oštrim granicama.
+Trenutni `blog-translator` nije magični prevodilac. To je sistem provera sa oštrim granicama.
 
 Radi sledeće stvari:
 

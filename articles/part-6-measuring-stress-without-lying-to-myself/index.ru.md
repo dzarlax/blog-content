@@ -20,7 +20,7 @@ toc: true
 
 ## Чем «стресс» не является
 
-Большинство consumer wearables поставляют «stress score»: Garmin Body Battery, Whoop strain, Fitbit Stress Management. Это удобно, но, как говорит Марко Альтини — PhD по физиологии и создатель HRV4Training, — это [made-up scores](https://the5krunner.com/2025/08/19/garmin-body-battery-slammed-indirectly-by-altini-made-up-scores/): закрытые алгоритмы без peer review, с результатами, которые плавают между физиологически похожими днями. Литература по validation носимых устройств в этом довольно единодушна:
+Большинство consumer wearables поставляют «stress score»: Garmin Body Battery, Whoop strain, Fitbit Stress Management. Это удобно, но, как говорит Марко Альтини — PhD по физиологии и создатель HRV4Training, — это [made-up scores](https://the5krunner.com/2025/08/19/garmin-body-battery-slammed-indirectly-by-altini-made-up-scores/): закрытые алгоритмы без peer review, с результатами, которые плавают между физиологически похожими днями. Литература по validation носимых устройств в этом единодушна:
 
 > Raw HRV[^hrv] и RHR показывают значимую связь с валидированными мерами стресса. Proprietary composite algorithms непрозрачны и не имеют независимой validation. Composite scores дают сомнительную добавочную ценность по сравнению с raw signals.
 
@@ -106,7 +106,7 @@ drain_hr = β · ∫ max(0, HR(t) − RHR) dt   # bpm·hours
 
 Draft сохранён в репозитории как `ENERGY_BANK_V2_2_DRAFT.md` с banner `SUPERSEDED`. Я храню такие файлы по той же причине, по которой храню Phase 1 feasibility verdicts: формула, которую я отверг сегодня, снова покажется разумной через три месяца, когда я забуду конкретную причину, почему она была неправильной.
 
-Отдельно про multi-model review, потому что опыт достаточно необычный. После пятого review предложения начали повторяться; шестой — GLM 5.1 — добавил четыре реально новых actionable points, и после этого я остановился. Каждый следующий проход давал бы одну придирку и много validating text. Паттерн достаточно реальный, чтобы записать его как heuristic: 3–4 model reviews — полезный sweep, 5–6 — diminishing returns, больше — bikeshedding. Правильный следующий шаг после diminishing returns — implementation или domain-expert outreach, а не ещё одна модель.
+Отдельно про multi-model review, потому что опыт нетипичный. После пятого review предложения начали повторяться; шестой — GLM 5.1 — добавил четыре реально новых actionable points, и после этого я остановился. Каждый следующий проход давал бы одну придирку и много validating text. Паттерн устойчивый, и я записал его как heuristic: 3–4 model reviews — полезный sweep, 5–6 — diminishing returns, больше — bikeshedding. Правильный следующий шаг после diminishing returns — implementation или domain-expert outreach, а не ещё одна модель.
 
 ## Формула, которая её заменила
 
