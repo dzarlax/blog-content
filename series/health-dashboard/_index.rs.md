@@ -6,6 +6,8 @@ cover: "cover-light.png"
 
 Self-hosted sistem za praćenje zdravlja, izgrađen oko jednog pravila: ne izmišljati brojeve kada ulazni podaci nedostaju.
 
+_Napomena o prevodu: srpska verzija ove serije prevedena je automatski i zatim ručno pregledana. Nisam izvorni govornik, ali sam se trudio da sačuvam smisao, ton i poštovanje prema jeziku._
+
 Serija prati redosled kojim je sistem prestao da bude lep grafikon i postao nešto čemu verujem prvo ujutru. Svaki deo je još jedan zarađeni sloj poverenja: podaci, kolone, izvor iza svake kolone, target, ćutanje formule, verdict, granica između servera i klijenta i, na kraju, pitanje koje sistem sme da postavi korisniku.
 
 Čitajte redom; cross-references između delova pretpostavljaju da ste prethodne delove već pročitali.
