@@ -1,6 +1,8 @@
 ---
 title: Pokušao sam da napravim prevodilac za blog. Na kraju sam napravio sistem provera.
 description: Praktični postmortem o automatizaciji prevoda bloga na ruski i srpski — i zašto je pravi posao postao zaštita Markdown-a, fusnota, jezičkih pravila i stanja pregleda, umesto potrage za savršenim modelom.
+slug: "pokušao-sam-da-napravim-prevodilac-za-blog-na-kraju-sam-napravio-sistem-provera"
+aliases: ["/articles/pokušao-sam-da-napravim-prevodilac-za-blog.-na-kraju-sam-napravio-sistem-provera./"]
 date: 2026-05-23
 lastmod: 2026-05-23
 draft: false

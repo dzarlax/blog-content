@@ -1,6 +1,8 @@
 ---
 title: Kako sam zamenio menadžer obeleživača od 1,3 GB alatom od 17 MB
 description: "Pritisak na memoriju na mom VPS-u sa 7,6 GB RAM-a naterao me je da odustanem od Karakeep-a. Migracija na Readeck prerasla je u mali Go projekat: Telegram bot za više korisnika i MCP server koji sada povezujem sa Claude-om."
+slug: "kako-sam-zamenio-menadžer-obeleživača-od-1.3-gb-alatom-od-17-mb"
+aliases: ["/articles/kako-sam-zamenio-menadžer-obeleživača-od-13-gb-alatom-od-17-mb/"]
 date: 2026-05-13
 lastmod: 2026-05-22
 draft: false

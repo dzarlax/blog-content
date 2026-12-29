@@ -1,6 +1,8 @@
 ---
 title: I Tried to Automate Blog Translation. The Real Product Was QA.
 description: A practical postmortem on automating Russian and Serbian blog translations, and why the real work became protecting Markdown, footnotes, language rules, and review state instead of chasing a perfect model.
+slug: "i-tried-to-automate-blog-translation-the-real-product-was-qa"
+aliases: ["/articles/i-tried-to-automate-blog-translation.-the-real-product-was-qa./"]
 date: 2026-05-23
 lastmod: 2026-05-23
 draft: false
