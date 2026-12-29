@@ -42,3 +42,11 @@ jobs:
               "source_sha":  "${{ github.sha }}",
               "source_ref":  "${{ github.ref }}"
             }
+
+      # Cloudflare builds the site itself and does not see pushes to this repo.
+      # Runs even if the step above fails, so one host never blocks the other.
+      - name: Trigger Cloudflare rebuild
+        if: ${{ !cancelled() }}
+        env:
+          HOOK: ${{ secrets.CLOUDFLARE_DEPLOY_HOOK }}
+        run: curl -fsS --retry 3 --max-time 30 -o /dev/null -X POST "$HOOK"
